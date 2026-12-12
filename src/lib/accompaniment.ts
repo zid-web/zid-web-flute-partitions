@@ -3,6 +3,7 @@
  * de `piano.ts`). Pur : aucun son ni affichage, testé.
  */
 import { DEFAULT_QPM, partTempoMap } from "./tempo";
+import { swingMap, swingTime, type Swing } from "./swing";
 
 const FLUTE = /\b(flute|flûte|flauto|flöte|fl\.)/i;
 const PIANO = /piano|pianoforte|klavier|clavier|keyboard|harpsi|cembal|clavecin|continuo|organ|orgue/i;
@@ -363,6 +364,8 @@ export interface MeasureTimeline {
   startSec: number[];
   /** Durée d'une noire dans chaque mesure. */
   secPerQuarter: number[];
+  /** Swing de chaque mesure (absent ou ratio 0,5 = croches égales). */
+  swing?: Swing[];
 }
 
 /**
@@ -403,7 +406,7 @@ export function measureTimeline(xmlOrDoc: string | Document): MeasureTimeline {
     secPerQuarter.push(spq);
     t += quarters * spq;
   });
-  return { startSec, secPerQuarter };
+  return { startSec, secPerQuarter, swing: swingMap(parts) };
 }
 
 /**
@@ -488,7 +491,10 @@ function readNotes(xml: string, partIds?: string[]): { notes: PianoNote[]; ornam
           if (!(step in STEP)) continue;
           const midi = (Number(text(pitch, "octave")) + 1) * 12 + STEP[step] + Math.round(Number(text(pitch, "alter") ?? 0));
           const ties = children(el, "tie").map((t) => t.getAttribute("type"));
-          const seconds = quarters * secPerQuarter;
+          // Swing : les notes du « et » commencent plus tard (pas les triolets, déjà écrits inégaux).
+          const swing = child(el, "time-modification") ? undefined : timeline.swing?.[m];
+          const playedStart = swingTime(start, swing);
+          const seconds = (swingTime(start + quarters, swing) - playedStart) * secPerQuarter;
           // liaisons d'expression : ouvertes et fermées sur cette note
           for (const slur of Array.from(el.getElementsByTagName("slur"))) {
             if (slur.getAttribute("type") === "start") openSlurs++;
@@ -510,7 +516,7 @@ function readNotes(xml: string, partIds?: string[]): { notes: PianoNote[]; ornam
           }
           const note: PianoNote = {
             midi,
-            startSec: measureStartSec + start * secPerQuarter,
+            startSec: measureStartSec + playedStart * secPerQuarter,
             seconds,
             velocity: Math.min(1, velocity * accent),
             slurred: openSlurs > 0,

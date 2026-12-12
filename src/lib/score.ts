@@ -1,6 +1,7 @@
 import { OpenSheetMusicDisplay, type GraphicalNote, type Note } from "opensheetmusicdisplay";
 import { measureTimeline, type MeasureTimeline } from "./accompaniment";
 import { DEFAULT_QPM, tempoMap } from "./tempo";
+import { swingTime } from "./swing";
 
 /** Une note à jouer, dans l'ordre de la partition (silences et liaisons exclus). */
 export interface ScoreStep {
@@ -119,7 +120,11 @@ export class ScoreController {
       const secPerBeat = this.timeline.secPerQuarter[m] ?? 60 / (this.tempos[m] ?? this.tempo);
       const inMeasure = (it.CurrentSourceTimestamp.RealValue - (it.CurrentMeasure?.AbsoluteTimestamp.RealValue ?? 0)) * 4;
       const beat = it.CurrentSourceTimestamp.RealValue * 4;
-      const sec = (this.timeline.startSec[m] ?? 0) + inMeasure * secPerBeat;
+      // Swing : les notes du « et » sont jouées plus tard (même calcul que l'accompagnement).
+      const swing = this.timeline.swing?.[m];
+      const inTuplet = notes.some((n) => n.NoteTuplet);
+      const played = (q: number) => (inTuplet ? q : swingTime(q, swing));
+      const sec = (this.timeline.startSec[m] ?? 0) + played(inMeasure) * secPerBeat;
       // Partition de flûte = monodique : on prend la note la plus aiguë s'il y a un accord.
       if (notes.some((n) => !n.isRest() && !n.IsGraceNote && !isTieContinuation(n))) {
         this.positions.push({ cursorIndex: i, startSec: sec });
@@ -137,7 +142,7 @@ export class ScoreController {
           cursorIndex: i,
           startBeat: beat,
           startSec: sec,
-          seconds: beats * secPerBeat,
+          seconds: (played(inMeasure + beats) - played(inMeasure)) * secPerBeat,
           measure: m,
           beatInMeasure: inMeasure,
         });

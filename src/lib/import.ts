@@ -14,6 +14,7 @@ import {
 import { foldToFluteRange } from "./fluteRange";
 import { leadingNumber, movementFromName } from "./movements";
 import { copyTempoMarks, hasTempoMarks, partTempoMap } from "./tempo";
+import { copySwingMarks, hasSwingMarks, swingMap, type Swing } from "./swing";
 
 export const ACCEPTED_EXTENSIONS = ".mxl,.musicxml,.xml";
 
@@ -44,12 +45,18 @@ export interface PreparedImport {
 }
 
 /** Copie ne gardant que certaines parties, avec le tempo de la partition (écrit dans la 1re partie). */
-function partsOnly(rawXml: string, ids: string[], tempos: number[]): Document {
+function partsOnly(rawXml: string, ids: string[], tempos: number[], swings: Swing[]): Document {
   const doc = parseMusicXml(rawXml);
   keepParts(doc, ids);
   const first = doc.documentElement.querySelector(":scope > part");
-  if (first && !hasTempoMarks(first)) copyTempoMarks(tempos, first);
+  if (first) keepTiming(first, tempos, swings);
   return doc;
+}
+
+/** Tempo et swing de la partition recopiés dans une partie gardée seule qui ne les indique pas. */
+function keepTiming(part: Element, tempos: number[], swings: Swing[]): void {
+  if (!hasTempoMarks(part)) copyTempoMarks(tempos, part);
+  if (!hasSwingMarks(part)) copySwingMarks(swings, part);
 }
 
 /**
@@ -290,6 +297,7 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
   let folded = 0;
   const firstPart = doc.documentElement.querySelector(":scope > part");
   const tempos = firstPart ? partTempoMap(firstPart) : [];
+  const swings = swingMap(Array.from(doc.documentElement.querySelectorAll(":scope > part")));
   const pianos = pianoPartIds(doc);
   let kind: ScoreKind;
   let accompaniment: string | undefined;
@@ -299,7 +307,7 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
   const allPiano = pianos.length > 0 && pianos.length === doc.documentElement.querySelectorAll(":scope > part").length;
   if (!(allPiano && !hasFlutePart(doc)) && extractFlutePart(doc)) {
     const flute = doc.documentElement.querySelector(":scope > part");
-    if (flute && !hasTempoMarks(flute)) copyTempoMarks(tempos, flute);
+    if (flute) keepTiming(flute, tempos, swings);
     const keptId = flute?.getAttribute("id") ?? "";
     // Deux flûtes sur la même portée : la voix du haut pour l'élève, l'autre jouée par l'application.
     const secondVoice = splitFluteVoices(doc);
@@ -316,7 +324,7 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
     if (partners.length) {
       const others = [...otherPianos, ...otherFlutes];
       // Sans autre partie, l'accompagnement part d'une copie vide de la partition (titre, tempo…).
-      const acc = others.length ? partsOnly(rawXml, others, tempos) : (doc.cloneNode(true) as Document);
+      const acc = others.length ? partsOnly(rawXml, others, tempos, swings) : (doc.cloneNode(true) as Document);
       if (!others.length) keepParts(acc, []);
       if (secondVoice) appendFlute2(acc, secondVoice);
       // la 2ᵉ flûte aussi, jouée par l'application avec un vrai son de flûte
@@ -329,7 +337,7 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
     kind = "piano";
     keepParts(doc, pianos);
     const first = doc.documentElement.querySelector(":scope > part");
-    if (first && !hasTempoMarks(first)) copyTempoMarks(tempos, first);
+    if (first) keepTiming(first, tempos, swings);
   } else {
     throw new Error("Aucune partie de flûte ni de piano trouvée dans cette partition.");
   }
