@@ -85,11 +85,11 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
       const { data, sampleRate } = await recordTake(TAKE_SECONDS, setLevel);
       const a = analyseTake(data, sampleRate, midi);
       if (a.ok && a.pcm) {
-        await saveTake({ midi, dynamic, slot, sampleRate, pcm: a.pcm, cents: a.cents ?? 0, recordedAt: Date.now() });
+        await saveTake({ midi, dynamic, slot, sampleRate, pcm: a.pcm, cents: a.cents ?? 0, recordedAt: Date.now(), clipped: a.clipped });
         void requestPersistentStorage();
         await refresh();
       }
-      setResults((r) => ({ ...r, [id]: { ok: a.ok, text: a.message } }));
+      setResults((r) => ({ ...r, [id]: { ok: a.ok && !a.clipped, text: a.message } }));
     } catch (e) {
       setError(
         e instanceof DOMException && e.name === "NotAllowedError"
@@ -299,7 +299,7 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
               <div className="take-head">
                 <strong className="title">{midiToName(midi)}</strong>
                 <span className="take-status">
-                  {take ? `✅ enregistrée le ${dateFormat.format(take.recordedAt)}` : recorded.has(midi) ? "✅ autres prises" : "à enregistrer"}
+                  {take ? `✅ enregistrée le ${dateFormat.format(take.recordedAt)}${take.clipped ? " · ⚠️ saturée" : ""}` : recorded.has(midi) ? "✅ autres prises" : "à enregistrer"}
                 </span>
               </div>
               <Fingering midi={midi} />

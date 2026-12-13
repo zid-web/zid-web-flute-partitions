@@ -51,6 +51,22 @@ export const TAKE_SECONDS = 5;
 const MAX_KEEP_SECONDS = 6;
 const TARGET_RMS = 0.12;
 
+/**
+ * Saturation au micro : le son brut (avant égalisation du volume) touche le maximum. On compte les
+ * échantillons à ≥ 0,99 dans la partie gardée ; au-delà de quelques-uns, le son est écrêté — ce que
+ * l'égalisation ne répare pas.
+ */
+export const CLIP_LEVEL = 0.99;
+export const CLIP_MIN_SAMPLES = 4;
+
+export function countClipped(data: ArrayLike<number>, from = 0, to = data.length): number {
+  let n = 0;
+  for (let i = from; i < to; i++) if (Math.abs(data[i]) >= CLIP_LEVEL) n++;
+  return n;
+}
+
+export const CLIPPED_MESSAGE = "⚠️ Son saturé : éloignez-vous un peu du micro ou jouez moins fort, puis recommencez.";
+
 export interface TakeAnalysis {
   ok: boolean;
   /** Message à afficher (ce qui ne va pas, ou « Parfait »). */
@@ -61,6 +77,8 @@ export interface TakeAnalysis {
   heldSeconds: number;
   /** Prise nettoyée (attaque calée au début, volume égalisé, fondu final), si `ok`. */
   pcm?: Float32Array;
+  /** Son brut saturé au micro (gardé, mais signalé). */
+  clipped?: boolean;
 }
 
 /**
@@ -128,6 +146,7 @@ export function analyseTake(data: Float32Array, sampleRate: number, targetMidi: 
   const onsetFrame = Math.max(0, frames.findIndex((f) => f.rms > loudest * 0.1));
   const from = Math.max(0, Math.min(frames[onsetFrame].start, frames[bestStart].start) - Math.floor(0.01 * sampleRate));
   const to = Math.min(data.length, frames[bestStart + bestLen - 1].start + win, from + Math.floor(MAX_KEEP_SECONDS * sampleRate));
+  const clipped = countClipped(data, from, to) >= CLIP_MIN_SAMPLES;
   const pcm = data.slice(from, to);
   const body = pcm.subarray(Math.min(pcm.length - 1, Math.floor(0.3 * sampleRate)));
   let sum = 0;
@@ -138,8 +157,9 @@ export function analyseTake(data: Float32Array, sampleRate: number, targetMidi: 
     const f = k >= pcm.length - fade ? (pcm.length - k) / fade : 1;
     pcm[k] = Math.max(-0.98, Math.min(0.98, pcm[k] * gain * f));
   }
-  const message = Math.abs(cents) <= 10 ? "Parfait, note juste !" : `Bien : légèrement ${cents > 0 ? "haute" : "basse"} (${Math.abs(cents)} cents), corrigé à la lecture.`;
-  return { ok: true, message, cents, heldSeconds, pcm };
+  const tuning = Math.abs(cents) <= 10 ? "Parfait, note juste !" : `Bien : légèrement ${cents > 0 ? "haute" : "basse"} (${Math.abs(cents)} cents), corrigé à la lecture.`;
+  const message = clipped ? `${CLIPPED_MESSAGE} (${tuning})` : tuning;
+  return { ok: true, message, cents, heldSeconds, pcm, clipped };
 }
 
 // --- Stockage sur l'appareil ------------------------------------------------
@@ -160,6 +180,8 @@ export interface StoredTake {
   /** Écart de justesse mesuré : corrigé à la lecture. */
   cents: number;
   recordedAt: number;
+  /** Son saturé au micro à l'enregistrement (absent = non, ou prise antérieure à la mesure). */
+  clipped?: boolean;
 }
 
 export const takeDynamic = (t: StoredTake): Dynamic => t.dynamic ?? "mf";
@@ -241,6 +263,7 @@ export interface BackupTake {
   cents: number;
   recordedAt: number;
   pcm16: string;
+  clipped?: boolean;
 }
 
 export function encodeTake(take: StoredTake): BackupTake {
@@ -250,7 +273,7 @@ export function encodeTake(take: StoredTake): BackupTake {
   const bytes = new Uint8Array(ints.buffer);
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { midi: take.midi, dynamic: takeDynamic(take), slot: takeSlot(take), sampleRate: take.sampleRate, cents: take.cents, recordedAt: take.recordedAt, pcm16: btoa(bin) };
+  return { midi: take.midi, dynamic: takeDynamic(take), slot: takeSlot(take), sampleRate: take.sampleRate, cents: take.cents, recordedAt: take.recordedAt, pcm16: btoa(bin), ...(take.clipped ? { clipped: true } : {}) };
 }
 
 /** Relit une note sauvegardée ; null si elle est abîmée ou n'est pas une note à enregistrer. */
@@ -286,6 +309,7 @@ export function decodeTake(t: unknown): StoredTake | null {
     pcm,
     cents: Number.isFinite(Number(b.cents)) ? Number(b.cents) : 0,
     recordedAt: Number(b.recordedAt) || Date.now(),
+    ...(b.clipped === true ? { clipped: true } : {}),
   };
 }
 

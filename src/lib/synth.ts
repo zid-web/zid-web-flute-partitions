@@ -65,9 +65,8 @@ export function dynamicDb(velocity = 0.68): number {
 // TODO (option B) : le limiteur 3:1 ne laisse que ~0,4 dB entre ff et fff. Si l'écart devient gênant
 // à l'oreille sur les prises de « Ma flûte », normaliser les prises à l'import (pic cible 0,5) et
 // relâcher ce limiteur : c'est la solution propre.
-// TODO (master) : relever le pic réel des prises f et ff de l'utilisateur quand elles existeront ; si
-// elles saturent plus que la flûte de référence (distance au micro), baisser le volume général de
-// 2 à 3 dB.
+// (Volume général : les prises de « Ma flûte » sont égalisées à l'enregistrement, au niveau de la flûte
+// de référence ; le risque est la saturation au micro, signalée à l'enregistrement : `countClipped`.)
 export const NOTE_LIMIT = { kneeDb: 6, ratio: 3 };
 
 export function limitedDb(db: number): number {
