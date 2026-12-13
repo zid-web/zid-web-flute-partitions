@@ -127,6 +127,60 @@ export function pickLayer<T extends { dynamic: Dynamic; slot: number }>(layers: 
   return undefined;
 }
 
+// AMÉLIORATION #8 — mode diagnostic.
+
+/** Ce qui a été joué pour une note : de quel enregistrement, comment. */
+export interface NoteDiagnostic {
+  /** Heure audio du début de la note, et heure audio au moment où elle est programmée. */
+  at: number;
+  now: number;
+  midi: number;
+  /** « Ma flûte » ou flûte de référence. */
+  mine: boolean;
+  /** Hauteur de l'enregistrement utilisé, sa nuance et son numéro de prise (Ma flûte). */
+  sample: number;
+  dynamic?: Dynamic;
+  slot?: number;
+  /** Vitesse de lecture (transposition). */
+  ratio: number;
+  /** Force 0–127. */
+  velocity: number;
+  /** Durée jouée (s). */
+  duration: number;
+  loop: boolean;
+  /** Vibrato de synthèse (prise sans vibrato) ou vibrato enregistré. */
+  synthVibrato: boolean;
+  /** Pas de note de « Ma flûte » à ±2 demi-tons : flûte de référence. */
+  missing: boolean;
+}
+
+/**
+ * Écouteur du mode diagnostic, commun à toutes les flûtes : branché avant « Écouter », il reçoit
+ * aussi les premières notes (programmées dès le chargement des sons).
+ */
+let diagnosticListener: ((d: NoteDiagnostic) => void) | undefined;
+export function setDiagnosticListener(listener: ((d: NoteDiagnostic) => void) | undefined): void {
+  diagnosticListener = listener;
+}
+
+/** Ligne lisible du diagnostic (écran et console). */
+export function describeNote(d: NoteDiagnostic): string {
+  const semitones = 12 * Math.log2(d.ratio);
+  const shift = Math.abs(semitones) < 0.05 ? "sans transposition" : `×${d.ratio.toFixed(3)} (${semitones > 0 ? "+" : ""}${semitones.toFixed(1)} ½ ton)`;
+  const source = d.mine
+    ? `Ma flûte ${midiToName(d.sample)} ${d.dynamic ?? "mf"} prise ${d.slot ?? 1}`
+    : `référence ${midiToName(d.sample)}`;
+  return [
+    `${midiToName(d.midi)} ← ${source}`,
+    shift,
+    `vélocité ${Math.round(d.velocity)}`,
+    `${d.duration.toFixed(2)} s`,
+    `boucle ${d.loop ? "oui" : "non"}`,
+    d.synthVibrato ? "vibrato de synthèse" : "vibrato enregistré",
+    ...(d.missing ? ["⚠️ pas de note de Ma flûte à ±2 demi-tons"] : []),
+  ].join(" · ");
+}
+
 /** Volume selon le registre : la flûte est douce dans le grave et plus brillante dans l'aigu. */
 export function sampleGain(midi: number): number {
   return 0.85 + 0.35 * Math.min(1, Math.max(0, (midi - 60) / 30));
@@ -192,6 +246,7 @@ export class SampledFlute implements FlutePlayer {
   /** AMÉLIORATION #4 — prises de « Ma flûte » par hauteur, et tour de chaque (hauteur, nuance). */
   private mine = new Map<number, Layer[]>();
   private turns = new Map<string, number>();
+  private myBuffers = new Set<AudioBuffer>();
   private myNotes: number[] = [];
   /** Vibrato mesuré de chaque enregistrement (calculé à sa première utilisation). */
   private contours = new Map<AudioBuffer, Contour>();
@@ -203,6 +258,8 @@ export class SampledFlute implements FlutePlayer {
   private noise: AudioBuffer;
   /** AMÉLIORATION #3 — hauteurs jouées par la flûte de référence faute d'enregistrement proche. */
   readonly missing = new Set<number>();
+  /** AMÉLIORATION #8 — appelé pour chaque note programmée (mode diagnostic). */
+  onNote?: (d: NoteDiagnostic) => void;
   /** AMÉLIORATION #1 — vrai si la salle importée par l'utilisateur est utilisée. */
   roomLoaded = false;
 
@@ -219,6 +276,7 @@ export class SampledFlute implements FlutePlayer {
       buffer.copyToChannel(new Float32Array(take.pcm), 0);
       const layers = this.mine.get(take.midi) ?? [];
       layers.push({ dynamic: takeDynamic(take), slot: takeSlot(take), buffer, cents: take.cents });
+      this.myBuffers.add(buffer);
       this.mine.set(take.midi, layers);
     }
     this.myNotes = [...this.mine.keys()].sort((a, b) => a - b);
@@ -272,6 +330,11 @@ export class SampledFlute implements FlutePlayer {
   /** Vrai si au moins une note de « Ma flûte » est utilisée. */
   get usesMyFlute(): boolean {
     return this.myNotes.length > 0;
+  }
+
+  /** AMÉLIORATION #8 — hauteurs enregistrées dans « Ma flûte » (rapport des notes manquantes). */
+  get recordedNotes(): number[] {
+    return [...this.myNotes];
   }
 
   /**
@@ -366,7 +429,8 @@ export class SampledFlute implements FlutePlayer {
     if (!c) {
       c = vibratoContour(buffer.getChannelData(0), buffer.sampleRate, midi);
       this.contours.set(buffer, c);
-      this.straight.set(buffer, vibratoStrength(c) < NO_VIBRATO_CENTS);
+      // seulement pour « Ma flûte » : la flûte de référence est enregistrée avec vibrato (« susvib »)
+      this.straight.set(buffer, this.myBuffers.has(buffer) && vibratoStrength(c) < NO_VIBRATO_CENTS);
     }
     return c;
   }
@@ -486,6 +550,25 @@ export class SampledFlute implements FlutePlayer {
       offset = loop ? loop.start : LOOP_FROM;
       first = false;
       looped = loop !== null;
+    }
+    // AMÉLIORATION #8 — diagnostic : ce qui sort vraiment du haut-parleur
+    const listener = this.onNote ?? diagnosticListener;
+    if (listener) {
+      listener({
+        at: t,
+        now: c.currentTime,
+        midi,
+        mine: mine !== undefined,
+        sample: source.sample,
+        dynamic: mine?.dynamic,
+        slot: mine?.slot,
+        ratio: rate,
+        velocity: Math.min(127, (velocity ?? 0.68) * 127),
+        duration: sounding,
+        loop: looped,
+        synthVibrato: synthetic,
+        missing: source.missing,
+      });
     }
     return { loop: looped };
   }

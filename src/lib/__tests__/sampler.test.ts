@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeTake, encodeTake, missingNotes, TARGET_NOTES, upgradeTake } from "../myFlute";
-import { chooseSource, dynamicFor, loopPoints, pickLayer, pickSample, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
+import { chooseSource, describeNote, dynamicFor, loopPoints, pickLayer, pickSample, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
 const NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96];
 
@@ -141,5 +141,26 @@ describe("boucle du son tenu", () => {
   it("2 s ou moins, ou son éteint avant la fin de boucle : pas de boucle", () => {
     expect(loopPoints(tone(2), rate)).toBeNull();
     expect(loopPoints(tone(4), rate, 1.5)).toBeNull();
+  });
+});
+
+// AMÉLIORATION #8 — mode diagnostic
+describe("diagnostic du son", () => {
+  it("décrit l'enregistrement utilisé, la transposition, la vélocité, la durée et la boucle", () => {
+    const text = describeNote({
+      at: 0, now: 0, midi: 71, mine: true, sample: 69, dynamic: "p", slot: 2, ratio: Math.pow(2, 2 / 12),
+      velocity: 51, duration: 1.5, loop: true, synthVibrato: true, missing: false,
+    });
+    expect(text).toContain("Ma flûte");
+    expect(text).toContain("p prise 2");
+    expect(text).toContain("+2.0 ½ ton");
+    expect(text).toContain("vélocité 51");
+    expect(text).toContain("1.50 s");
+    expect(text).toContain("boucle oui");
+    expect(text).toContain("vibrato de synthèse");
+    const ref = describeNote({ at: 0, now: 0, midi: 76, mine: false, sample: 76, ratio: 1, velocity: 86, duration: 0.3, loop: false, synthVibrato: false, missing: true });
+    expect(ref).toContain("référence");
+    expect(ref).toContain("sans transposition");
+    expect(ref).toContain("⚠️");
   });
 });

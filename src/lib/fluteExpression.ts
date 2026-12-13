@@ -96,7 +96,7 @@ export function vibratoContour(data: Float32Array, sampleRate: number, midi: num
 // AMÉLIORATION #2 — vibrato de synthèse pour les prises jouées sans vibrato.
 
 /** En dessous de cette ampleur (cents, écart type), la prise est considérée « sans vibrato ». */
-export const NO_VIBRATO_CENTS = 4;
+export const NO_VIBRATO_CENTS = 2.5; // les graves de la flûte de référence vibrent à ~3,5 cents
 
 /** Ampleur du vibrato enregistré (écart type en cents, attaque exclue). */
 export function vibratoStrength(c: Contour): number {

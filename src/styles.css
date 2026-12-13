@@ -1959,3 +1959,9 @@ button.link {
 /* AMÉLIORATION #1 — salle */
 .room { margin: 0.5rem 0; }
 .room p { margin: 0.25rem 0; }
+/* AMÉLIORATION #8 — diagnostic du son */
+.sound-diagnostic { margin: 0.4rem 0; font-size: 0.85rem; }
+.sound-diagnostic .diagnostic-body { margin-top: 0.3rem; padding: 0.4rem 0.6rem; border: 1px dashed var(--muted); border-radius: 6px; }
+.sound-diagnostic .diagnostic-missing { color: var(--bad); }
+.sound-diagnostic .diagnostic-log { margin: 0.3rem 0 0; padding-left: 0; list-style: none; font-family: ui-monospace, Menlo, monospace; font-size: 0.75rem; max-height: 14rem; overflow-y: auto; overflow-wrap: anywhere; }
+.sound-diagnostic .diagnostic-log li.warn { color: var(--bad); }

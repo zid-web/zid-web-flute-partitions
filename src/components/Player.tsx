@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { Accompanist } from "../lib/accompanist";
 import { mergeMarks, readExpressiveMarks, timeWarp } from "../lib/expressive";
 import { IntonationTracker, intonationSummary, type IntonationReport } from "../lib/intonation";
@@ -35,6 +35,7 @@ import { PianoSampler } from "../lib/piano";
 import { SampledFlute, type FlutePlayer } from "../lib/sampler";
 import { FluteSynth } from "../lib/synth";
 import { Fingering } from "./Fingering";
+import { SoundDiagnostic } from "./SoundDiagnostic";
 import { NoteStream, SCHEDULE_AHEAD, SCHEDULE_EVERY_MS } from "../lib/noteStream";
 
 interface Props {
@@ -140,6 +141,8 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
   const [octaveTolerant, setOctaveTolerant] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [myFluteSound, setMyFluteSound] = useState(false);
+  /** AMÉLIORATION #8 — flûte échantillonnée chargée, pour le mode diagnostic. */
+  const [sampledFlute, setSampledFlute] = useState<SampledFlute | null>(null);
   // Partie de piano : accompagnement (flûte + piano) ou partition pour piano seul.
   const [hasPiano, setHasPiano] = useState(false);
   const [pianoOn, setPianoOn] = useState(true);
@@ -186,6 +189,8 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
   const [canUndo, setCanUndo] = useState(false);
   /** Changée en quittant la correction : la partition est rechargée (sons, suivi, tempo). */
   const [revision, setRevision] = useState(0);
+  // AMÉLIORATION #8 — hauteurs du morceau, pour le rapport « notes manquantes »
+  const scorePitches = useMemo(() => scoreRef.current?.steps.map((st) => st.midi) ?? [], [sampledFlute, revision]);
   const canEdit = entry.origin === "import" && !pianoOnly;
 
   // Zoom et mode pupitre pour utilisation en local sur ordinateur
@@ -449,6 +454,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
         .then(([takes, room]) => SampledFlute.load(ctx, import.meta.env.BASE_URL, takes, room?.data))
         .then((f) => {
           setMyFluteSound(f.usesMyFlute);
+          setSampledFlute(f); // AMÉLIORATION #8
           return f as FlutePlayer;
         })
         .catch(() => new FluteSynth(ctx));
@@ -879,7 +885,6 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
       setMode("idle");
       setMicError(`⚠️ Écoute impossible : ${e instanceof Error ? e.message : String(e)}`);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restart, playFrom, ensureAudio]);
 
   // Mouvement enchaîné : l'écoute démarre dès que la partition est prête.
@@ -1341,6 +1346,8 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
       {micError && <p className="message error">{micError}</p>}
       {upcoming && <p className="sound-note">⏭ Mouvement suivant : « {upcoming.title} »…</p>}
       {mode === "listen" && myFluteSound && !pianoOnly && <p className="sound-note">🎙️ Son : votre flûte</p>}
+      {/* AMÉLIORATION #8 — diagnostic du son */}
+      {!pianoOnly && <SoundDiagnostic flute={sampledFlute} pitches={scorePitches} />}
       {pianoOnly && (
         <p className="sound-note">🎹 Partition pour piano : appuyez sur « Écouter » pour l'entendre au piano.</p>
       )}
