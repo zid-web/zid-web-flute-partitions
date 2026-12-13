@@ -62,6 +62,12 @@ export function dynamicDb(velocity = 0.68): number {
  * dynamique) : au-delà de +6 dB, le gain de la note monte 3 fois moins vite. p, mf et f ne sont pas
  * touchés (écart p → f intact) ; ff ≈ +7,3 dB, fff ≈ +8,8 dB, sans saturer la sortie.
  */
+// TODO (option B) : le limiteur 3:1 ne laisse que ~0,4 dB entre ff et fff. Si l'écart devient gênant
+// à l'oreille sur les prises de « Ma flûte », normaliser les prises à l'import (pic cible 0,5) et
+// relâcher ce limiteur : c'est la solution propre.
+// TODO (master) : relever le pic réel des prises f et ff de l'utilisateur quand elles existeront ; si
+// elles saturent plus que la flûte de référence (distance au micro), baisser le volume général de
+// 2 à 3 dB.
 export const NOTE_LIMIT = { kneeDb: 6, ratio: 3 };
 
 export function limitedDb(db: number): number {
