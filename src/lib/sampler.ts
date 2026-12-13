@@ -2,7 +2,7 @@ import type { PianoNote } from "./accompaniment";
 import { midiToFreq } from "./notes";
 import { MY_FLUTE_REACH, type StoredTake } from "./myFlute";
 import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
-import { type Contour, levelAt, noteExpression, segmentCurves, vibratoContour } from "./fluteExpression";
+import { type Contour, levelAt, NO_VIBRATO_CENTS, noteExpression, segmentCurves, vibratoContour, vibratoStrength } from "./fluteExpression";
 import { dynamicGain, type ScheduledNote } from "./synth";
 
 /**
@@ -96,6 +96,8 @@ export class SampledFlute implements FlutePlayer {
   private myNotes: number[] = [];
   /** Vibrato mesuré de chaque enregistrement (calculé à sa première utilisation). */
   private contours = new Map<AudioBuffer, Contour>();
+  /** AMÉLIORATION #2 — enregistrements joués sans vibrato (vibrato de synthèse ajouté). */
+  private straight = new Map<AudioBuffer, boolean>();
   private pitchOf = new Map<AudioBuffer, number>();
   private noise: AudioBuffer;
   /** AMÉLIORATION #1 — vrai si la salle importée par l'utilisateur est utilisée. */
@@ -261,6 +263,7 @@ export class SampledFlute implements FlutePlayer {
     if (!c) {
       c = vibratoContour(buffer.getChannelData(0), buffer.sampleRate, midi);
       this.contours.set(buffer, c);
+      this.straight.set(buffer, vibratoStrength(c) < NO_VIBRATO_CENTS);
     }
     return c;
   }
@@ -289,10 +292,11 @@ export class SampledFlute implements FlutePlayer {
     // Articulation écrite (staccato…) sinon jeu habituel ; nuance écrite sinon mf.
     const sounding = Math.max(0.06, written * (gate ?? (legato ? 0.98 : 0.9)));
     const end = t + sounding;
-    const ex = noteExpression({ midi, duration: sounding, velocity, prevMidi: slurredIn ? prevMidi : undefined, slurredIn });
+    const ex = noteExpression({ midi, duration: sounding, velocity, prevMidi: slurredIn ? prevMidi : undefined, slurredIn, clock: t });
     const level = sampleGain(midi) * dynamicGain(velocity);
     const held = this.ends.get(buffer) ?? buffer.duration;
     const contour = this.contour(buffer);
+    const synthetic = this.straight.get(buffer) ?? false; // AMÉLIORATION #2
     const c = this.ctx;
 
     // Enveloppe : attaque, enflement des notes longues, extinction.
@@ -335,7 +339,7 @@ export class SampledFlute implements FlutePlayer {
       const stopAt = Math.min(segEnd, end + 0.3);
       // Vibrato retardé, micro-désaccords et portamento sur la hauteur ; vibrato de volume effacé
       // au début de la note.
-      const curves = segmentCurves(ex, contour, start - t, stopAt - start, offset, rate);
+      const curves = segmentCurves(ex, contour, start - t, stopAt - start, offset, rate, 0.01, synthetic);
       const steady = c.createGain();
       steady.gain.setValueCurveAtTime(curves.gain, start, stopAt - start);
       if (src.detune) src.detune.setValueCurveAtTime(curves.detune, start, stopAt - start);

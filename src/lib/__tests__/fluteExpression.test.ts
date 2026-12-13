@@ -8,7 +8,10 @@ import {
   pitchOffset,
   seededRandom,
   segmentCurves,
+  synthVibrato,
   vibratoContour,
+  vibratoStrength,
+  NO_VIBRATO_CENTS,
 } from "../fluteExpression";
 
 /** La4 avec vibrato de 5 Hz (±20 cents) et 10 % de vibrato de volume. */
@@ -127,5 +130,46 @@ describe("courbes d'un morceau d'enregistrement", () => {
     // vibrato installé : plus de correction
     const late = Math.round((e.vibratoDelay + e.vibratoRise + 0.2) * 100);
     expect(detune[late]).toBeCloseTo(0, 6);
+  });
+});
+
+// AMÉLIORATION #2 — vibrato de synthèse
+describe("vibrato de synthèse (prises sans vibrato)", () => {
+  it("reconnaît une prise sans vibrato", () => {
+    const rate = 44100;
+    const straight = new Float32Array(rate * 3).map((_, i) => Math.sin((2 * Math.PI * 440 * i) / rate));
+    expect(vibratoStrength(vibratoContour(straight, rate, 69))).toBeLessThan(NO_VIBRATO_CENTS);
+    expect(vibratoStrength(vibratoContour(vibratoTone(), rate, 69))).toBeGreaterThan(10);
+  });
+
+  it("5 Hz, ±8 cents, entre en 300 ms après l'attaque", () => {
+    const e = { ...noteExpression({ midi: 72, duration: 3, slurredIn: false }, seededRandom(5)), clock: 0 };
+    expect(synthVibrato(e, e.attack)).toBe(0);
+    const late = Array.from({ length: 200 }, (_, i) => synthVibrato(e, e.attack + 0.3 + i * 0.005)); // 1 s
+    const max = Math.max(...late);
+    expect(max).toBeGreaterThan(5);
+    expect(max).toBeLessThanOrEqual(8 * 1.3 + 1e-9);
+    // nombre de passages par zéro sur 1 s : ≈ 2 × 5 Hz
+    let crossings = 0;
+    for (let i = 1; i < late.length; i++) if (Math.sign(late[i]) !== Math.sign(late[i - 1])) crossings++;
+    expect(crossings).toBeGreaterThanOrEqual(9);
+    expect(crossings).toBeLessThanOrEqual(11);
+    // pendant le fondu, l'ampleur reste plus faible
+    const early = Array.from({ length: 20 }, (_, i) => Math.abs(synthVibrato(e, e.attack + i * 0.005)));
+    expect(Math.max(...early)).toBeLessThan(max);
+  });
+
+  it("le LFO lent (0,1 Hz) fait varier la profondeur d'une note à l'autre", () => {
+    const amp = (clock: number) => {
+      const e = { ...noteExpression({ midi: 72, duration: 3, slurredIn: false }, seededRandom(5)), clock };
+      return Math.max(...Array.from({ length: 100 }, (_, i) => Math.abs(synthVibrato(e, 0.5 + i * 0.004))));
+    };
+    expect(amp(2.5)).toBeGreaterThan(amp(7.5) * 1.3); // sommet puis creux du LFO lent
+  });
+
+  it("courbes : vibrato de synthèse à la place du vibrato enregistré", () => {
+    const e = { ...noteExpression({ midi: 72, duration: 2, slurredIn: false }, seededRandom(9)), detune: 0, drift: [0, 0, 0, 0] as [number, number, number, number] };
+    const { detune } = segmentCurves(e, undefined, 0, 2, 0, 1, 0.01, true);
+    expect(detune[100]).toBeCloseTo(synthVibrato(e, 1), 4);
   });
 });

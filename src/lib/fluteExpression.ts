@@ -93,6 +93,56 @@ export function vibratoContour(data: Float32Array, sampleRate: number, midi: num
   return { hop: step / sampleRate, start: (win + lag0) / 2 / sampleRate, cents, gain };
 }
 
+// AMÉLIORATION #2 — vibrato de synthèse pour les prises jouées sans vibrato.
+
+/** En dessous de cette ampleur (cents, écart type), la prise est considérée « sans vibrato ». */
+export const NO_VIBRATO_CENTS = 4;
+
+/** Ampleur du vibrato enregistré (écart type en cents, attaque exclue). */
+export function vibratoStrength(c: Contour): number {
+  const from = Math.ceil(0.3 / c.hop);
+  let sum = 0;
+  let n = 0;
+  for (let i = from; i < c.cents.length; i++) {
+    if (c.gain[i] === 1 && c.cents[i] === 0) continue; // silence
+    sum += c.cents[i] * c.cents[i];
+    n++;
+  }
+  return n ? Math.sqrt(sum / n) : 0;
+}
+
+export const SYNTH_VIBRATO = {
+  /** Fréquence (Hz) et profondeur (± cents) du vibrato. */
+  rate: 5,
+  depth: 8,
+  /** Fondu d'entrée après l'attaque (s). */
+  fadeIn: 0.3,
+  /** Second LFO, lent, qui rend le vibrato irrégulier : fréquence (Hz), part de variation. */
+  slowRate: 0.1,
+  slowDepth: 0.3,
+  slowRateDepth: 0.06,
+} as const;
+
+/**
+ * Vibrato de synthèse (cents) `t` s après le début de la note : sinusoïde de 5 Hz, ±8 cents, qui
+ * entre en 300 ms après l'attaque ; un LFO lent (0,1 Hz, sur l'horloge du morceau `clock + t`) fait
+ * varier sa profondeur et sa vitesse.
+ */
+export function synthVibrato(e: NoteExpression, t: number): number {
+  const v = SYNTH_VIBRATO;
+  const k = Math.max(0, Math.min(1, (t - e.attack) / v.fadeIn));
+  if (k === 0) return 0;
+  const fade = k * k * (3 - 2 * k);
+  const w = 2 * Math.PI * v.slowRate;
+  const slowPhase = w * (e.clock + t);
+  const slow = Math.sin(slowPhase);
+  // phase = ∫ 2π·rate·(1 + slowRateDepth·sin(w·τ)) dτ, calculée exactement (pas de saut de phase)
+  const phase =
+    e.vibratoPhase +
+    2 * Math.PI * v.rate * (t - (v.slowRateDepth / w) * (Math.cos(slowPhase) - Math.cos(w * e.clock)));
+  return fade * v.depth * (1 + v.slowDepth * slow) * Math.sin(phase);
+}
+
 /** Valeur interpolée d'une trame du contour à l'instant `pos` (secondes de l'enregistrement). */
 export function contourAt(c: Contour, pos: number): { cents: number; gain: number } {
   const x = (pos - c.start) / c.hop;
@@ -141,6 +191,9 @@ export interface NoteExpression {
   brightness: number;
   /** Ampleur de l'enflement des notes longues (0 = aucun). */
   swell: number;
+  /** AMÉLIORATION #2 — heure de la note dans le morceau (pour le LFO lent) et phase de départ du vibrato. */
+  clock: number;
+  vibratoPhase: number;
 }
 
 export interface NoteContext {
@@ -152,6 +205,8 @@ export interface NoteContext {
   /** Hauteur de la note précédente, si elle s'enchaîne (liée). */
   prevMidi?: number;
   slurredIn: boolean;
+  /** Heure (secondes) de la note : le LFO lent du vibrato de synthèse suit l'horloge du morceau. */
+  clock?: number;
 }
 
 /** Note plus courte : pas de vibrato (comme un flûtiste dans un trait rapide). */
@@ -182,6 +237,8 @@ export function noteExpression(n: NoteContext, random: () => number = Math.rando
     glideTime: glide ? Math.min(r(0.04, 0.07), n.duration * 0.3) : 0,
     brightness: brightnessHz(n.midi, velocity) * r(0.92, 1.08),
     swell: n.duration >= 1.2 ? r(0.06, 0.12) : 0,
+    clock: n.clock ?? 0,
+    vibratoPhase: r(0, 2 * Math.PI),
   };
 }
 
@@ -225,6 +282,7 @@ export function segmentCurves(
   offset: number,
   rate: number,
   step = 0.01,
+  synthetic = false,
 ): { detune: Float32Array; gain: Float32Array } {
   const n = Math.max(2, Math.ceil(length / step) + 1);
   const detune = new Float32Array(n);
@@ -233,7 +291,8 @@ export function segmentCurves(
     const t = from + (i * length) / (n - 1);
     const w = flatten(e, t);
     const v = contour ? contourAt(contour, offset + (t - from) * rate) : { cents: 0, gain: 1 };
-    detune[i] = pitchOffset(e, t) - w * v.cents;
+    // AMÉLIORATION #2 — prise sans vibrato : vibrato de synthèse à la place du vibrato enregistré.
+    detune[i] = pitchOffset(e, t) + (synthetic ? synthVibrato(e, t) : -w * v.cents);
     gain[i] = 1 + w * (v.gain - 1);
   }
   return { detune, gain };
