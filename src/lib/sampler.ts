@@ -1,6 +1,6 @@
 import type { PianoNote } from "./accompaniment";
 import { midiToFreq, midiToName } from "./notes";
-import { type Dynamic, MY_FLUTE_REACH, type StoredTake, takeDynamic, takeSlot } from "./myFlute";
+import { type Dynamic, MY_FLUTE_REACH, NOISE_WARNING_DB, type StoredTake, takeDynamic, takeSlot } from "./myFlute";
 import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
 import { type Contour, levelAt, type VibratoMode, noteExpression, releaseFor, segmentCurves, vibratoContour } from "./fluteExpression";
 import { dynamicGain, type ScheduledNote } from "./synth";
@@ -99,15 +99,16 @@ export interface Layer {
   slot: number;
   buffer: AudioBuffer;
   cents: number;
-  /** Pic de l'enregistrement (0–1), affiché dans le diagnostic. */
-  peak?: number;
+  /** Son saturé au micro à l'enregistrement (signalé dans le diagnostic). */
+  clipped?: boolean;
+  /** Pic de l'enregistrement, gain d'égalisation et bruit de fond relatif (diagnostic). */
+  peak: number;
+  gainDb?: number;
+  noiseDb?: number;
 }
 
-/** Pic au-delà duquel une prise de « Ma flûte » est signalée dans le diagnostic (risque de saturation). */
-export const TAKE_PEAK_WARNING = 0.85;
-
 /** Pic (valeur absolue maximale) d'un enregistrement. */
-export function takePeak(pcm: ArrayLike<number>): number {
+export function peakOf(pcm: ArrayLike<number>): number {
   let peak = 0;
   for (let i = 0; i < pcm.length; i++) {
     const v = Math.abs(pcm[i]);
@@ -185,8 +186,12 @@ export interface NoteDiagnostic {
   synthVibrato: boolean;
   /** Pas de note de « Ma flûte » à ±2 demi-tons : flûte de référence. */
   missing: boolean;
-  /** Pic de la prise de « Ma flûte » utilisée (0–1). */
+  /** Prise de « Ma flûte » saturée au micro à l'enregistrement. */
+  clipped?: boolean;
+  /** Pic de l'enregistrement joué (Ma flûte ou référence), gain d'égalisation et bruit de fond (Ma flûte). */
   peak?: number;
+  gainDb?: number;
+  noiseDb?: number;
 }
 
 /**
@@ -212,9 +217,12 @@ export function describeNote(d: NoteDiagnostic): string {
     `${d.duration.toFixed(2)} s`,
     `boucle ${d.loop ? "oui" : "non"}`,
     d.synthVibrato ? "vibrato de synthèse (superposé)" : d.mine ? "vibrato naturel (tel quel)" : "vibrato enregistré (retardé)",
-    ...(d.peak !== undefined
-      ? [`pic ${d.peak.toFixed(2).replace(".", ",")}${d.peak > TAKE_PEAK_WARNING ? " ⚠️" : ""}`]
+    ...(d.peak !== undefined ? [`pic ${d.peak.toFixed(2).replace(".", ",")}`] : []),
+    ...(d.gainDb !== undefined ? [`égalisée ${d.gainDb >= 0 ? "+" : ""}${d.gainDb.toFixed(1).replace(".", ",")} dB`] : []),
+    ...(d.noiseDb !== undefined
+      ? [`bruit ${d.noiseDb.toFixed(0)} dB${d.noiseDb > NOISE_WARNING_DB ? " ⚠️" : ""}`]
       : []),
+    ...(d.clipped ? ["saturé au micro ⚠️"] : []),
     ...(d.missing ? ["⚠️ pas de note de Ma flûte à ±2 demi-tons"] : []),
   ].join(" · ");
 }
@@ -299,6 +307,16 @@ export class SampledFlute implements FlutePlayer {
   /** AMÉLIORATION #4 — prises de « Ma flûte » par hauteur, et tour de chaque (hauteur, nuance). */
   private mine = new Map<number, Layer[]>();
   private turns = new Map<string, number>();
+  /** Pic des enregistrements de la flûte de référence (diagnostic), calculé une fois. */
+  private refPeaks = new Map<AudioBuffer, number>();
+  private referencePeak(buffer: AudioBuffer): number {
+    let p = this.refPeaks.get(buffer);
+    if (p === undefined) {
+      p = peakOf(buffer.getChannelData(0));
+      this.refPeaks.set(buffer, p);
+    }
+    return p;
+  }
   private myBuffers = new Set<AudioBuffer>();
   private myNotes: number[] = [];
   /** Vibrato mesuré de chaque enregistrement (calculé à sa première utilisation). */
@@ -329,7 +347,7 @@ export class SampledFlute implements FlutePlayer {
       const buffer = ctx.createBuffer(1, take.pcm.length, take.sampleRate);
       buffer.copyToChannel(new Float32Array(take.pcm), 0);
       const layers = this.mine.get(take.midi) ?? [];
-      layers.push({ dynamic: takeDynamic(take), slot: takeSlot(take), buffer, cents: take.cents, peak: takePeak(take.pcm) });
+      layers.push({ dynamic: takeDynamic(take), slot: takeSlot(take), buffer, cents: take.cents, clipped: take.clipped, peak: peakOf(take.pcm), gainDb: take.gainDb, noiseDb: take.noiseDb });
       this.myBuffers.add(buffer);
       // AMÉLIORATION #2 — vibrato de synthèse sauf si désactivé pour cette note (la flûte de
       // référence garde toujours son vibrato enregistré)
@@ -630,7 +648,10 @@ export class SampledFlute implements FlutePlayer {
         loop: looped,
         synthVibrato: synthetic,
         missing: source.missing,
-        peak: mine?.peak,
+        clipped: mine?.clipped,
+        peak: mine ? mine.peak : this.referencePeak(buffer),
+        gainDb: mine?.gainDb,
+        noiseDb: mine?.noiseDb,
       });
     }
     return { loop: looped };
