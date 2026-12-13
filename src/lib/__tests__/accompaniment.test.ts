@@ -146,6 +146,11 @@ describe("nuances, articulations et liaisons écrites", () => {
     expect(m[4].velocity).toBeGreaterThan(m[3].velocity);
   });
 
+  it("AMÉLIORATION #6 — accent et marcato sont signalés (prise forte de « Ma flûte »)", () => {
+    const m = melodyNotes(piece(n("F", 5, 1, art("<accent/>")) + n("G", 5, 1, art("<strong-accent/>")) + n("A", 5, 1, art("<tenuto/>"))));
+    expect(m.map((x) => Boolean(x.accent))).toEqual([true, true, false]);
+  });
+
   it("nuances : p plus doux que f", () => {
     const m = melodyNotes(piece(dyn("p") + n("C", 5, 1) + dyn("f") + n("C", 5, 1)));
     expect(m[0].velocity).toBeLessThan(m[1].velocity);

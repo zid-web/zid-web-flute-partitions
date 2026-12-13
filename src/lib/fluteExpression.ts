@@ -209,6 +209,21 @@ export interface NoteContext {
   clock?: number;
 }
 
+/** AMÉLIORATION #6 — durée du portamento d'une note liée (secondes). */
+export const PORTAMENTO = 0.025;
+
+/**
+ * AMÉLIORATION #6 — durée de l'extinction d'après la partition : note courte ou staccato 80 ms
+ * (le son est coupé tôt), note longue tenue 250 ms, note liée à la suivante 60 ms (elle s'efface
+ * sous la note suivante, qui entre sans réattaque), sinon 150 ms.
+ */
+export function releaseFor(sounding: number, gate: number | undefined, legato: boolean): number {
+  if ((gate !== undefined && gate < 0.75) || sounding < 0.25) return 0.08;
+  if (legato) return 0.06;
+  if (sounding >= 1) return 0.25;
+  return 0.15;
+}
+
 /** Note plus courte : pas de vibrato (comme un flûtiste dans un trait rapide). */
 export const SHORT_NOTE = 0.4;
 
@@ -222,7 +237,8 @@ export function noteExpression(n: NoteContext, random: () => number = Math.rando
   const r = (lo: number, hi: number) => lo + (hi - lo) * random();
   const velocity = n.velocity ?? 0.68;
   const interval = n.prevMidi === undefined ? 0 : n.midi - n.prevMidi;
-  const glide = n.slurredIn && interval !== 0 && Math.abs(interval) <= 7;
+  // AMÉLIORATION #6 — note liée : portamento de 25 ms depuis la hauteur de la précédente
+  const glide = n.slurredIn && interval !== 0 && Math.abs(interval) <= 12;
   const long = n.duration >= SHORT_NOTE;
   return {
     detune: r(-3, 3),
@@ -233,8 +249,8 @@ export function noteExpression(n: NoteContext, random: () => number = Math.rando
     vibratoRise: r(0.35, 0.6),
     // un peu plus de vibrato dans la nuance forte
     vibratoDepth: long ? Math.min(1, r(0.7, 0.9) + 0.15 * velocity) : 0,
-    glideFrom: glide ? -interval * 100 * r(0.35, 0.55) : 0,
-    glideTime: glide ? Math.min(r(0.04, 0.07), n.duration * 0.3) : 0,
+    glideFrom: glide ? -interval * 100 : 0,
+    glideTime: glide ? Math.min(PORTAMENTO, n.duration * 0.3) : 0,
     brightness: brightnessHz(n.midi, velocity) * r(0.92, 1.08),
     swell: n.duration >= 1.2 ? r(0.06, 0.12) : 0,
     clock: n.clock ?? 0,

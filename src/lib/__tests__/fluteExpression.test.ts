@@ -6,6 +6,7 @@ import {
   levelAt,
   noteExpression,
   pitchOffset,
+  releaseFor,
   seededRandom,
   segmentCurves,
   synthVibrato,
@@ -81,13 +82,14 @@ describe("expression de chaque note", () => {
 
   it("portamento : une note liée part de la précédente et glisse vers la sienne", () => {
     const e = noteExpression({ midi: 74, prevMidi: 72, duration: 1, slurredIn: true }, rand);
-    expect(e.glideFrom).toBeLessThan(-60); // part sous la note (montée)
-    expect(e.glideFrom).toBeGreaterThan(-120);
-    expect(pitchOffset(e, 0) - pitchOffset(e, e.glideTime)).toBeLessThan(-60);
+    // AMÉLIORATION #6 — part de la hauteur de la précédente, glisse en 25 ms
+    expect(e.glideFrom).toBe(-200);
+    expect(e.glideTime).toBe(0.025);
+    expect(pitchOffset(e, 0) - pitchOffset(e, e.glideTime)).toBeLessThan(-190);
     const tongued = noteExpression({ midi: 74, prevMidi: 72, duration: 1, slurredIn: false }, rand);
     expect(tongued.glideFrom).toBe(0);
-    const leap = noteExpression({ midi: 84, prevMidi: 72, duration: 1, slurredIn: true }, rand);
-    expect(leap.glideFrom).toBe(0); // grand saut : pas de glissé
+    const leap = noteExpression({ midi: 91, prevMidi: 72, duration: 1, slurredIn: true }, rand);
+    expect(leap.glideFrom).toBe(0); // saut de plus d'une octave : pas de glissé
   });
 
   it("micro-désaccords : quelques cents au plus", () => {
@@ -171,5 +173,16 @@ describe("vibrato de synthèse (prises sans vibrato)", () => {
     const e = { ...noteExpression({ midi: 72, duration: 2, slurredIn: false }, seededRandom(9)), detune: 0, drift: [0, 0, 0, 0] as [number, number, number, number] };
     const { detune } = segmentCurves(e, undefined, 0, 2, 0, 1, 0.01, true);
     expect(detune[100]).toBeCloseTo(synthVibrato(e, 1), 4);
+  });
+});
+
+// AMÉLIORATION #6 — enveloppe pilotée par la partition
+describe("extinction d'après la partition", () => {
+  it("staccato ou note courte : 80 ms ; tenue : 250 ms ; liée : 60 ms", () => {
+    expect(releaseFor(0.5, 0.5, false)).toBe(0.08); // staccato
+    expect(releaseFor(0.2, undefined, false)).toBe(0.08); // note courte
+    expect(releaseFor(2, undefined, false)).toBe(0.25); // tenue
+    expect(releaseFor(2, 1, true)).toBe(0.06); // liée à la suivante
+    expect(releaseFor(0.6, 0.75, false)).toBe(0.15); // louré : jeu habituel
   });
 });

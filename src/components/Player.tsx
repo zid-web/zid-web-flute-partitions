@@ -729,7 +729,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
           startSec: s.startSec,
           seconds: s.seconds,
           velocity: w?.velocity ?? 0.68,
-          ...(w ? { slurred: w.slurred, gate: w.gate } : {}),
+          ...(w ? { slurred: w.slurred, gate: w.gate, accent: w.accent } : {}),
         };
         return (w?.ornament ? expandOrnament(note, w.ornament) : [note]).map((n) => ({
           midi: n.midi,
@@ -738,6 +738,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
           velocity: n.velocity,
           gate: n.gate,
           slurred: n.slurred,
+          accent: n.accent, // AMÉLIORATION #6
         }));
       });
       // Liaisons fixées sur toute la mélodie (programmée ensuite par morceaux) : écrites, sinon

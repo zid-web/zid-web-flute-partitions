@@ -2,7 +2,7 @@ import type { PianoNote } from "./accompaniment";
 import { midiToFreq, midiToName } from "./notes";
 import { type Dynamic, MY_FLUTE_REACH, type StoredTake, takeDynamic, takeSlot } from "./myFlute";
 import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
-import { type Contour, levelAt, NO_VIBRATO_CENTS, noteExpression, segmentCurves, vibratoContour, vibratoStrength } from "./fluteExpression";
+import { type Contour, levelAt, NO_VIBRATO_CENTS, noteExpression, releaseFor, segmentCurves, vibratoContour, vibratoStrength } from "./fluteExpression";
 import { dynamicGain, type ScheduledNote } from "./synth";
 
 /**
@@ -319,7 +319,7 @@ export class SampledFlute implements FlutePlayer {
       // `previous` : dernière note du morceau précédent (mélodie programmée par morceaux)
       const prev = i === 0 ? previous : notes[i - 1];
       const slurredIn = prev !== undefined && (prev.slurred ?? adjacent(prev, n));
-      this.note(n.midi, t0 + n.start, n.duration, legato, slurredIn, n.velocity, n.gate, prev?.midi);
+      this.note(n.midi, t0 + n.start, n.duration, legato, slurredIn, n.velocity, n.gate, prev?.midi, n.accent);
     });
     return t0;
   }
@@ -334,7 +334,7 @@ export class SampledFlute implements FlutePlayer {
       const at = t0 + (n.startSec - origin) / speed;
       if (at < this.ctx.currentTime - late) return;
       const slurredIn = Boolean(notes[i - 1]?.slurred);
-      this.note(n.midi, Math.max(at, this.ctx.currentTime), n.seconds / speed, Boolean(n.slurred), slurredIn, n.velocity, n.gate, notes[i - 1]?.midi);
+      this.note(n.midi, Math.max(at, this.ctx.currentTime), n.seconds / speed, Boolean(n.slurred), slurredIn, n.velocity, n.gate, notes[i - 1]?.midi, n.accent);
     });
   }
 
@@ -385,6 +385,7 @@ export class SampledFlute implements FlutePlayer {
     velocity?: number,
     gate?: number,
     prevMidi?: number,
+    accent?: boolean,
   ): { loop: boolean } | undefined {
     const source = chooseSource(midi, this.myNotes, this.notes);
     if (source.missing && !this.missing.has(midi)) {
@@ -395,7 +396,7 @@ export class SampledFlute implements FlutePlayer {
     // AMÉLIORATION #4 — prise de la nuance voulue, à tour de rôle
     let mine: Layer | undefined;
     if (source.mine) {
-      const wanted = dynamicFor(velocity);
+      const wanted = dynamicFor(velocity, accent); // AMÉLIORATION #6 — accent → prise forte
       const key = `${source.sample}-${wanted}`;
       const turn = this.turns.get(key) ?? 0;
       this.turns.set(key, turn + 1);
@@ -408,6 +409,8 @@ export class SampledFlute implements FlutePlayer {
     // Articulation écrite (staccato…) sinon jeu habituel ; nuance écrite sinon mf.
     const sounding = Math.max(0.06, written * (gate ?? (legato ? 0.98 : 0.9)));
     const end = t + sounding;
+    const release = releaseFor(sounding, gate, legato);
+    const tail = release + 0.05; // le son est coupé une fois éteint
     const ex = noteExpression({ midi, duration: sounding, velocity, prevMidi: slurredIn ? prevMidi : undefined, slurredIn, clock: t });
     const level = sampleGain(midi) * dynamicGain(velocity);
     const held = this.ends.get(buffer) ?? buffer.duration;
@@ -422,7 +425,8 @@ export class SampledFlute implements FlutePlayer {
     env.gain.setValueAtTime(0, t);
     env.gain.linearRampToValueAtTime(shape[0], t + ex.attack);
     if (sounding > ex.attack + 0.05) env.gain.setValueCurveAtTime(shape.subarray(1), t + ex.attack + 0.01, sounding - ex.attack - 0.015);
-    env.gain.setTargetAtTime(0, end, legato ? 0.03 : 0.045);
+    // AMÉLIORATION #6 — extinction d'après la partition (80 ms staccato/courte, 250 ms tenue…)
+    env.gain.setTargetAtTime(0, end, release / 4);
     // Harmoniques contrôlées : le filtre s'ouvre à l'attaque, plus ou moins selon la nuance.
     const tone = c.createBiquadFilter();
     tone.type = "lowpass";
@@ -441,7 +445,7 @@ export class SampledFlute implements FlutePlayer {
       env.connect(tone).connect(this.bus);
     }
 
-    this.breath(t, end, level, slurredIn, midi);
+    this.breath(t, end, level, slurredIn, midi, release);
 
     // AMÉLIORATION #5 — enregistrement de plus de 2 s : boucle de 1,2 à ~1,9 s (fondu de 50 ms),
     // aussi longtemps que la note le demande, sans refaire l'attaque. Plus court : morceaux du son
@@ -450,10 +454,11 @@ export class SampledFlute implements FlutePlayer {
     const loop = this.loops.get(buffer) ?? null;
     const xf = loop ? LOOP.crossfade : CROSSFADE;
     let start = t;
-    let offset = slurredIn ? 0.05 : 0; // en legato, on saute le début de l'attaque
+    // AMÉLIORATION #6 — note liée : on entre après l'attaque enregistrée (pas de réattaque)
+    let offset = slurredIn ? 0.08 : 0;
     let first = true;
     let looped = false;
-    while (start < end + 0.2) {
+    while (start < end + tail) {
       // fin de ce morceau (heure audio) : le suivant prend le relais pendant les `xf` dernières secondes
       const segEnd = loop
         ? start + Math.max(2 * xf, (loop.end - offset) / rate) + xf
@@ -462,11 +467,11 @@ export class SampledFlute implements FlutePlayer {
       src.buffer = buffer;
       src.playbackRate.value = rate;
       const fade = c.createGain();
-      const continues = segEnd < end + 0.2;
+      const continues = segEnd < end + tail;
       if (first) fade.gain.setValueAtTime(1, start);
       else fade.gain.setValueCurveAtTime(FADE_IN, start, xf);
       if (continues) fade.gain.setValueCurveAtTime(FADE_OUT, segEnd - xf, xf);
-      const stopAt = Math.min(segEnd, end + 0.3);
+      const stopAt = Math.min(segEnd, end + tail);
       // Vibrato retardé, micro-désaccords et portamento sur la hauteur ; vibrato de volume effacé
       // au début de la note.
       const curves = segmentCurves(ex, contour, start - t, stopAt - start, offset, rate, 0.01, synthetic);
@@ -486,7 +491,7 @@ export class SampledFlute implements FlutePlayer {
   }
 
   /** Souffle : bruit filtré, marqué à l'attaque d'une note détachée, discret pendant la tenue. */
-  private breath(t: number, end: number, level: number, slurredIn: boolean, midi: number): void {
+  private breath(t: number, end: number, level: number, slurredIn: boolean, midi: number, release = 0.15): void {
     const c = this.ctx;
     const src = c.createBufferSource();
     src.buffer = this.noise;
@@ -504,10 +509,10 @@ export class SampledFlute implements FlutePlayer {
     } else {
       gain.gain.linearRampToValueAtTime(hiss, t + 0.04);
     }
-    gain.gain.setTargetAtTime(0, end, 0.04);
+    gain.gain.setTargetAtTime(0, end, release / 4);
     src.connect(band).connect(gain).connect(this.bus);
     src.start(t, Math.random() * 1.5);
-    src.stop(end + 0.3);
+    src.stop(end + release + 0.05);
   }
 }
 

@@ -342,6 +342,8 @@ export interface PianoNote {
   slurred?: boolean;
   /** Note d'un accord (pas la première) : la mélodie ne la compte pas. */
   chord?: boolean;
+  /** AMÉLIORATION #6 — accent écrit (>, ^) : la flûte joue sa prise forte. */
+  accent?: boolean;
 }
 
 /** Articulations écrites → durée jouée et accent. */
@@ -522,6 +524,7 @@ function readNotes(xml: string, partIds?: string[]): { notes: PianoNote[]; ornam
             slurred: openSlurs > 0,
             ...(gate !== undefined ? { gate } : {}),
             ...(isChord ? { chord: true } : {}),
+            ...(accent >= ARTICULATIONS.accent.accent! ? { accent: true } : {}),
           };
           notes.push(note);
           wedge?.notes.push(note);
@@ -548,6 +551,8 @@ export function pianoNotes(xml: string, partIds?: string[]): PianoNote[] {
 /** Note de la mélodie avec son interprétation, une par note attaquée, dans l'ordre du curseur. */
 export interface MelodyNote {
   velocity: number;
+  /** AMÉLIORATION #6 — accent écrit. */
+  accent?: boolean;
   gate?: number;
   slurred: boolean;
   ornament: PendingOrnament | null;
@@ -565,7 +570,7 @@ export function melodyNotes(xml: string): MelodyNote[] {
   return notes
     .filter((n) => !n.chord)
     .sort((a, b) => a.startSec - b.startSec)
-    .map((n) => ({ velocity: n.velocity, gate: n.gate, slurred: Boolean(n.slurred), ornament: ornaments.get(n) ?? null }));
+    .map((n) => ({ velocity: n.velocity, accent: n.accent, gate: n.gate, slurred: Boolean(n.slurred), ornament: ornaments.get(n) ?? null }));
 }
 
 /** Ornement écrit sur une note (`<notations><ornaments>`), avec l'altération éventuelle de la voisine. */

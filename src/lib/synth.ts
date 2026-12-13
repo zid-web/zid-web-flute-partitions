@@ -40,6 +40,8 @@ export interface ScheduledNote {
   gate?: number;
   /** Liée à la suivante (liaison d'expression) ; absent = déduit de l'enchaînement des notes. */
   slurred?: boolean;
+  /** AMÉLIORATION #6 — accent écrit : prise forte de « Ma flûte ». */
+  accent?: boolean;
 }
 
 /** Nuance → volume relatif (mf = 1). */
