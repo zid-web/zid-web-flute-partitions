@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { melodyNotes } from "../accompaniment";
 import { dynamicDb, dynamicGain, limitedDb } from "../synth";
 import { decodeTake, encodeTake, missingNotes, TARGET_NOTES, upgradeTake } from "../myFlute";
-import { chooseSource, describeNote, dynamicFor, DYNAMIC_THRESHOLDS, loopPoints, pickLayer, pickSample, roundRobinKey, softClipCurve, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
+import { chooseSource, describeNote, dynamicFor, DYNAMIC_THRESHOLDS, loopPoints, pickLayer, pickSample, peakOf, roundRobinKey, softClipCurve, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
 const NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96];
 
@@ -213,8 +213,12 @@ describe("boucle du son tenu", () => {
 
 // AMÉLIORATION #8 — mode diagnostic
 describe("diagnostic du son", () => {
-  it("signale une prise saturée au micro", () => {
+  it("pic de la prise ou de la référence, gain d'égalisation, bruit de fond et saturation", () => {
     const base = { at: 0, now: 0, midi: 69, mine: true, sample: 69, ratio: 1, velocity: 86, duration: 1, loop: false, synthVibrato: false, missing: false };
+    expect(describeNote({ ...base, peak: peakOf([0.1, -0.24, 0.2]), gainDb: 12.3, noiseDb: -52 })).toContain("· pic 0,24 · égalisée +12,3 dB · bruit -52 dB");
+    expect(describeNote({ ...base, noiseDb: -35 })).toContain("bruit -35 dB ⚠️");
+    expect(describeNote({ ...base, mine: false, peak: 0.44 })).toContain("référence La4 · sans transposition");
+    expect(describeNote({ ...base, mine: false, peak: 0.44 })).toContain("· pic 0,44");
     expect(describeNote({ ...base, clipped: true })).toContain("· saturé au micro ⚠️");
     expect(describeNote(base)).not.toContain("saturé");
   });

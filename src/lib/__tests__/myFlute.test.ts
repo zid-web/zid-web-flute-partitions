@@ -28,6 +28,21 @@ describe("analyse d'une prise de « Ma flûte »", () => {
     expect(clean.message).not.toContain("saturé");
   });
 
+  it("mesure le gain d'égalisation et le bruit de fond avant l'attaque", () => {
+    // jeu doux (RMS ≈ 0,02) sur un bruit de fond à ≈ 0,0005 (−32 dB sous la note)
+    let seed = 1;
+    const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.0017;
+    const soft = tone(69, 3, { amp: 0.025, before: 0.5 }).map((v) => v + noise());
+    const a = analyseTake(soft, RATE, 69);
+    expect(a.ok).toBe(true);
+    expect(a.gainDb!).toBeGreaterThan(12);
+    expect(a.noiseDb!).toBeGreaterThan(-40);
+    expect(a.message).toContain("Souffle de fond audible");
+    const loud = analyseTake(tone(69, 3, { amp: 0.5, before: 0.5 }), RATE, 69);
+    expect(loud.noiseDb === undefined || loud.noiseDb < -60).toBe(true);
+    expect(loud.message).not.toContain("⚠️");
+  });
+
   it("l'indication « saturé » survit à la sauvegarde", () => {
     const take = { midi: 69, sampleRate: RATE, pcm: new Float32Array([0, 0.1, -0.1, 0]), cents: 0, recordedAt: 1 };
     expect(decodeTake(encodeTake({ ...take, clipped: true }))?.clipped).toBe(true);
