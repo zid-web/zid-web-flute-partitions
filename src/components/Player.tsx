@@ -29,7 +29,7 @@ import { recordResult, type PieceProgress } from "../lib/progress";
 import { COLORS, ScoreController } from "../lib/score";
 import { applyNoteEdit, canEditNote, type NoteEdit } from "../lib/noteEdit";
 import { updateUserScoreXml } from "../lib/userScores";
-import { isMyFluteEnabled, isMyFluteOnly, listTakes } from "../lib/myFlute";
+import { isMyFluteEnabled, listTakes } from "../lib/myFlute";
 import { loadRoomImpulse } from "../lib/roomImpulse";
 import { PianoSampler } from "../lib/piano";
 import { SampledFlute, type FlutePlayer } from "../lib/sampler";
@@ -446,7 +446,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
     const loadFlute = (ctx: AudioContext): Promise<FlutePlayer> =>
       // AMÉLIORATION #1 — la salle importée (« Ma flûte » → Salle) accompagne les enregistrements.
       Promise.all([isMyFluteEnabled() ? listTakes() : Promise.resolve([]), loadRoomImpulse()])
-        .then(([takes, room]) => SampledFlute.load(ctx, import.meta.env.BASE_URL, takes, isMyFluteOnly(), room?.data))
+        .then(([takes, room]) => SampledFlute.load(ctx, import.meta.env.BASE_URL, takes, room?.data))
         .then((f) => {
           setMyFluteSound(f.usesMyFlute);
           return f as FlutePlayer;
@@ -1339,7 +1339,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
       {passInfo && mode === "mic" && <p className="pass-info" role="status">{passInfo}</p>}
       {micError && <p className="message error">{micError}</p>}
       {upcoming && <p className="sound-note">⏭ Mouvement suivant : « {upcoming.title} »…</p>}
-      {mode === "listen" && myFluteSound && !pianoOnly && <p className="sound-note">🎙️ Son : votre flûte{isMyFluteOnly() ? " (uniquement)" : ""}</p>}
+      {mode === "listen" && myFluteSound && !pianoOnly && <p className="sound-note">🎙️ Son : votre flûte</p>}
       {pianoOnly && (
         <p className="sound-note">🎹 Partition pour piano : appuyez sur « Écouter » pour l'entendre au piano.</p>
       )}

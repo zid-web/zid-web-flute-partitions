@@ -7,8 +7,6 @@ import {
   recordTake,
   saveTake,
   setMyFluteEnabled,
-  isMyFluteOnly,
-  setMyFluteOnly,
   TAKE_SECONDS,
   TARGET_NOTES,
   type StoredTake,
@@ -44,7 +42,6 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
   const [level, setLevel] = useState(0);
   const [results, setResults] = useState<Record<number, { ok: boolean; text: string } | undefined>>({});
   const [enabled, setEnabled] = useState(isMyFluteEnabled);
-  const [only, setOnly] = useState(isMyFluteOnly);
   const [error, setError] = useState<string | null>(null);
   const playCtx = useRef<AudioContext | null>(null);
   // AMÉLIORATION #1 — salle importée (réponse impulsionnelle)
@@ -169,18 +166,12 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
           />
           Utiliser ma flûte pour « Écouter »
         </label>
-        <label className="toggle" title="Sinon, les notes éloignées de vos enregistrements (plus de 3 demi-tons) sont jouées par la flûte de référence">
-          <input
-            type="checkbox"
-            checked={only}
-            disabled={!enabled}
-            onChange={(e) => {
-              setOnly(e.target.checked);
-              setMyFluteOnly(e.target.checked);
-            }}
-          />
-          Uniquement ma flûte (jamais la flûte de référence)
-        </label>
+        {/* AMÉLIORATION #3 — plus de « uniquement ma flûte » : au-delà de ±2 demi-tons, référence */}
+        <p className="muted">
+          Chaque note de votre flûte sert jusqu'à 2 demi-tons autour d'elle (au-delà, la transposition s'entend) : les
+          autres notes sont jouées par la flûte de référence. Le mode diagnostic du lecteur indique les notes à
+          enregistrer.
+        </p>
         {/* AMÉLIORATION #1 — salle (réverbération à convolution) */}
         <div className="room">
           <p>

@@ -5,14 +5,47 @@ import { freqToMidi } from "./notes";
  * « Ma flûte » : l'application apprend le son de VOTRE flûte. Vous jouez quelques notes tenues ;
  * chaque prise est vérifiée (justesse, durée, volume), nettoyée puis gardée sur l'appareil
  * (IndexedDB, jamais envoyée). « Écouter » rejoue ensuite les partitions avec ces notes,
- * transposées de quelques demi-tons au plus pour les notes non enregistrées.
+ * transposées de 2 demi-tons au plus ; au-delà, la flûte de référence joue la note.
  */
 
-/** Notes à enregistrer : une tous les 3 à 4 demi-tons, comme la flûte de référence (Do4 → La6). */
-export const TARGET_NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93] as const;
+/**
+ * Notes à enregistrer : une tous les 3 à 5 demi-tons, comme la flûte de référence (Do4 → Do7) ;
+ * à ±2 demi-tons, elles couvrent toute la tessiture (Si♭3 → Ré7).
+ */
+export const TARGET_NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96] as const;
 
-/** Une note de votre flûte est utilisée jusqu'à 3 demi-tons autour d'elle. */
-export const MY_FLUTE_REACH = 3;
+// AMÉLIORATION #3 — plafond de transposition.
+/** Une note de votre flûte est utilisée jusqu'à 2 demi-tons autour d'elle, pas plus. */
+export const MY_FLUTE_REACH = 2;
+
+/** Notes à enregistrer pour jouer une partition entièrement avec votre flûte. */
+export interface MissingNote {
+  /** Note à enregistrer (une de `TARGET_NOTES`), ou null si aucune ne couvre ces hauteurs. */
+  target: number | null;
+  /** Hauteurs de la partition qu'elle couvrirait. */
+  pitches: number[];
+}
+
+/**
+ * AMÉLIORATION #3 — rapport « notes manquantes » : hauteurs de la partition sans note de votre
+ * flûte à ±2 demi-tons, regroupées par note à enregistrer (la plus proche).
+ */
+export function missingNotes(pitches: Iterable<number>, recorded: readonly number[]): MissingNote[] {
+  const groups = new Map<number | null, Set<number>>();
+  for (const p of new Set(pitches)) {
+    if (recorded.some((r) => Math.abs(r - p) <= MY_FLUTE_REACH)) continue;
+    let target: number | null = null;
+    for (const t of TARGET_NOTES) {
+      if (Math.abs(t - p) <= MY_FLUTE_REACH && (target === null || Math.abs(t - p) < Math.abs(target - p))) target = t;
+    }
+    const set = groups.get(target) ?? new Set<number>();
+    set.add(p);
+    groups.set(target, set);
+  }
+  return [...groups]
+    .map(([target, set]) => ({ target, pitches: [...set].sort((a, b) => a - b) }))
+    .sort((a, b) => (a.target ?? 999) - (b.target ?? 999));
+}
 
 export const TAKE_SECONDS = 5;
 const MAX_KEEP_SECONDS = 6;
@@ -229,28 +262,6 @@ export function isMyFluteEnabled(): boolean {
 export function setMyFluteEnabled(on: boolean): void {
   try {
     localStorage.setItem(PREF, on ? "oui" : "non");
-  } catch {
-    // préférence non mémorisée
-  }
-}
-
-const ONLY_PREF = "flute-partitions:ma-flute-seule";
-
-/**
- * Uniquement ma flûte (par défaut) : toutes les notes sont jouées avec vos enregistrements, depuis
- * la note enregistrée la plus proche, même lointaine ; la flûte de référence ne sert plus.
- */
-export function isMyFluteOnly(): boolean {
-  try {
-    return localStorage.getItem(ONLY_PREF) !== "non";
-  } catch {
-    return true;
-  }
-}
-
-export function setMyFluteOnly(on: boolean): void {
-  try {
-    localStorage.setItem(ONLY_PREF, on ? "oui" : "non");
   } catch {
     // préférence non mémorisée
   }

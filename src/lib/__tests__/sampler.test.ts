@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chooseSource, pickSample, sampleGain, sustainEnd } from "../sampler";
+import { missingNotes, TARGET_NOTES } from "../myFlute";
+import { chooseSource, pickSample, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
 const NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96];
 
@@ -36,19 +37,39 @@ describe("fin de la partie tenue", () => {
   });
 });
 
-describe("« Ma flûte » d'abord", () => {
-  it("utilise une note enregistrée par l'utilisateur à 3 demi-tons au plus, sinon la référence", () => {
+// AMÉLIORATION #3 — plafond de transposition
+describe("« Ma flûte » d'abord, à ±2 demi-tons", () => {
+  it("utilise une note enregistrée à 2 demi-tons au plus, sinon la référence (signalée)", () => {
     const mine = [69, 72];
-    expect(chooseSource(70, mine, NOTES)).toEqual({ mine: true, sample: 69 });
-    expect(chooseSource(75, mine, NOTES)).toEqual({ mine: true, sample: 72 });
-    expect(chooseSource(60, mine, NOTES)).toEqual({ mine: false, sample: 60 });
-    expect(chooseSource(90, [], NOTES)).toEqual({ mine: false, sample: 88 });
+    expect(chooseSource(70, mine, NOTES)).toEqual({ mine: true, sample: 69, missing: false });
+    expect(chooseSource(74, mine, NOTES)).toEqual({ mine: true, sample: 72, missing: false });
+    expect(chooseSource(75, mine, NOTES)).toEqual({ mine: false, sample: 76, missing: true });
+    expect(chooseSource(60, mine, NOTES)).toEqual({ mine: false, sample: 60, missing: true });
+    expect(chooseSource(90, [], NOTES)).toEqual({ mine: false, sample: 88, missing: false }); // rien d'enregistré
   });
 
-  it("uniquement ma flûte : toujours la note enregistrée la plus proche, même lointaine", () => {
-    const mine = [69, 72];
-    expect(chooseSource(60, mine, NOTES, true)).toEqual({ mine: true, sample: 69 });
-    expect(chooseSource(93, mine, NOTES, true)).toEqual({ mine: true, sample: 72 });
-    expect(chooseSource(90, [], NOTES, true)).toEqual({ mine: false, sample: 88 }); // rien d'enregistré
+  it("passe-bas 4000 / ratio seulement en transposant vers le haut, jamais sous 3 × la fondamentale", () => {
+    expect(transposeCutoff(70, 1)).toBeNull();
+    expect(transposeCutoff(68, Math.pow(2, -1 / 12))).toBeNull();
+    const up = Math.pow(2, 2 / 12);
+    expect(transposeCutoff(62, up)).toBeCloseTo(4000 / up, 6);
+    expect(transposeCutoff(95, up)).toBeCloseTo(3 * 440 * Math.pow(2, (95 - 69) / 12), 6);
+  });
+});
+
+describe("rapport « notes manquantes »", () => {
+  it("regroupe les hauteurs non couvertes par la note à enregistrer", () => {
+    // enregistré : La4 (69) → couvre 67–71
+    expect(missingNotes([67, 69, 71, 72, 74, 60, 61, 98], [69])).toEqual([
+      { target: 60, pitches: [60, 61] },
+      { target: 72, pitches: [72, 74] },
+      { target: 96, pitches: [98] },
+    ]);
+    expect(missingNotes([70, 70, 71], [69])).toEqual([]);
+  });
+
+  it("toute la tessiture (Si♭3 → Ré7) est couverte quand toutes les notes sont enregistrées", () => {
+    const all = Array.from({ length: 98 - 58 + 1 }, (_, i) => 58 + i);
+    expect(missingNotes(all, [...TARGET_NOTES])).toEqual([]);
   });
 });

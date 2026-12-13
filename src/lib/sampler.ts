@@ -1,5 +1,5 @@
 import type { PianoNote } from "./accompaniment";
-import { midiToFreq } from "./notes";
+import { midiToFreq, midiToName } from "./notes";
 import { MY_FLUTE_REACH, type StoredTake } from "./myFlute";
 import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
 import { type Contour, levelAt, NO_VIBRATO_CENTS, noteExpression, segmentCurves, vibratoContour, vibratoStrength } from "./fluteExpression";
@@ -66,16 +66,29 @@ export function sustainEnd(data: Float32Array, sampleRate: number): number {
 }
 
 /**
- * « Ma flûte » d'abord : une note enregistrée par l'utilisateur à 3 demi-tons au plus ;
- * sinon la flûte de référence. `only` (uniquement ma flûte) : toujours la note enregistrée la
- * plus proche, quelle que soit la distance.
+ * AMÉLIORATION #3 — « Ma flûte » d'abord, à ±2 demi-tons au plus (au-delà, la transposition
+ * s'entend) ; sinon la flûte de référence, et `missing` signale la note à enregistrer.
  */
-export function chooseSource(midi: number, mine: number[], reference: number[], only = false): { mine: boolean; sample: number } {
+export function chooseSource(
+  midi: number,
+  mine: number[],
+  reference: number[],
+): { mine: boolean; sample: number; missing: boolean } {
   if (mine.length) {
     const { sample } = pickSample(midi, mine);
-    if (only || Math.abs(sample - midi) <= MY_FLUTE_REACH) return { mine: true, sample };
+    if (Math.abs(sample - midi) <= MY_FLUTE_REACH) return { mine: true, sample, missing: false };
   }
-  return { mine: false, sample: pickSample(midi, reference).sample };
+  return { mine: false, sample: pickSample(midi, reference).sample, missing: mine.length > 0 };
+}
+
+/**
+ * AMÉLIORATION #3 — note transposée vers le haut : le timbre s'éclaircit (formants déplacés), on
+ * coupe au-dessus de 4000 / ratio Hz ; jamais sous 3 fois la fondamentale (la note reste entière).
+ * Pas de filtre (null) si la note n'est pas transposée vers le haut.
+ */
+export function transposeCutoff(midi: number, ratio: number): number | null {
+  if (ratio <= 1.0001) return null;
+  return Math.max(4000 / ratio, 3 * midiToFreq(midi));
 }
 
 /** Volume selon le registre : la flûte est douce dans le grave et plus brillante dans l'aigu. */
@@ -100,6 +113,8 @@ export class SampledFlute implements FlutePlayer {
   private straight = new Map<AudioBuffer, boolean>();
   private pitchOf = new Map<AudioBuffer, number>();
   private noise: AudioBuffer;
+  /** AMÉLIORATION #3 — hauteurs jouées par la flûte de référence faute d'enregistrement proche. */
+  readonly missing = new Set<number>();
   /** AMÉLIORATION #1 — vrai si la salle importée par l'utilisateur est utilisée. */
   roomLoaded = false;
 
@@ -107,7 +122,6 @@ export class SampledFlute implements FlutePlayer {
     ctx: BaseAudioContext,
     private buffers: Map<number, AudioBuffer>,
     takes: StoredTake[],
-    private only = false,
     room?: AudioBuffer,
   ) {
     this.ctx = ctx;
@@ -178,7 +192,6 @@ export class SampledFlute implements FlutePlayer {
     ctx: BaseAudioContext = new AudioContext({ latencyHint: "playback" }),
     baseUrl = import.meta.env.BASE_URL,
     takes: StoredTake[] = [],
-    only = false,
     room?: ArrayBuffer | null,
   ) {
     const dir = `${baseUrl}samples/flute/`;
@@ -199,7 +212,7 @@ export class SampledFlute implements FlutePlayer {
         console.warn("[flûte] Fichier de salle illisible : salle calculée utilisée.");
       }
     }
-    return new SampledFlute(ctx, new Map(entries), takes, only, roomBuffer);
+    return new SampledFlute(ctx, new Map(entries), takes, roomBuffer);
   }
 
   async resume(): Promise<void> {
@@ -283,7 +296,12 @@ export class SampledFlute implements FlutePlayer {
     gate?: number,
     prevMidi?: number,
   ): void {
-    const source = chooseSource(midi, this.myNotes, this.notes, this.only);
+    const source = chooseSource(midi, this.myNotes, this.notes);
+    if (source.missing && !this.missing.has(midi)) {
+      // AMÉLIORATION #3 — aucune de vos notes à ±2 demi-tons : flûte de référence, signalé une fois
+      this.missing.add(midi);
+      console.warn(`[flûte] ${midiToName(midi)} : aucune note de « Ma flûte » à ±2 demi-tons, flûte de référence utilisée.`);
+    }
     const mine = source.mine ? this.mine.get(source.sample) : undefined;
     const buffer = mine?.buffer ?? this.buffers.get(source.sample);
     if (!buffer) return;
@@ -313,7 +331,17 @@ export class SampledFlute implements FlutePlayer {
     tone.Q.value = 0.4;
     tone.frequency.setValueAtTime(slurredIn ? ex.brightness : ex.brightness * 0.6, t);
     tone.frequency.exponentialRampToValueAtTime(ex.brightness, t + 0.08);
-    env.connect(tone).connect(this.bus);
+    // AMÉLIORATION #3 — passe-bas si l'enregistrement est transposé vers le haut.
+    const cutoff = transposeCutoff(midi, rate);
+    if (cutoff !== null) {
+      const lift = c.createBiquadFilter();
+      lift.type = "lowpass";
+      lift.frequency.value = cutoff;
+      lift.Q.value = 0.5;
+      env.connect(tone).connect(lift).connect(this.bus);
+    } else {
+      env.connect(tone).connect(this.bus);
+    }
 
     this.breath(t, end, level, slurredIn, midi);
 
