@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeTake, encodeTake, missingNotes, TARGET_NOTES, upgradeTake } from "../myFlute";
-import { chooseSource, dynamicFor, pickLayer, pickSample, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
+import { chooseSource, dynamicFor, loopPoints, pickLayer, pickSample, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
 const NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96];
 
@@ -121,5 +121,25 @@ describe("stockage des prises (version 2) et sauvegarde v3", () => {
     expect(decodeTake(v2)).toMatchObject({ dynamic: "mf", slot: 1 });
     expect(decodeTake({ ...v2, dynamic: "ff" })).toBeNull();
     expect(decodeTake({ ...v2, slot: 3 })).toBeNull();
+  });
+});
+
+// AMÉLIORATION #5 — boucle du son tenu
+describe("boucle du son tenu", () => {
+  const rate = 44100;
+  const tone = (seconds: number, f = 437) =>
+    Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => Math.sin((2 * Math.PI * f * i) / rate));
+
+  it("enregistrement de plus de 2 s : 1,2 → ~1,9 s, raccord au même endroit de l'onde", () => {
+    const loop = loopPoints(tone(4), rate)!;
+    expect(loop.start).toBe(1.2);
+    expect(Math.abs(loop.end - 1.9)).toBeLessThanOrEqual(0.05 + 1e-9);
+    const periods = (loop.end - loop.start) * 437;
+    expect(Math.abs(periods - Math.round(periods))).toBeLessThan(0.02); // même phase
+  });
+
+  it("2 s ou moins, ou son éteint avant la fin de boucle : pas de boucle", () => {
+    expect(loopPoints(tone(2), rate)).toBeNull();
+    expect(loopPoints(tone(4), rate, 1.5)).toBeNull();
   });
 });

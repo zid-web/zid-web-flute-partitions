@@ -135,6 +135,54 @@ export function sampleGain(midi: number): number {
 const LOOP_FROM = 1.2; // reprise après l'attaque, pour prolonger une note longue
 const CROSSFADE = 0.25;
 
+// AMÉLIORATION #5 — boucle du son tenu.
+export const LOOP = {
+  /** Enregistrements bouclés : plus longs que 2 s. */
+  minDuration: 2,
+  start: 1.2,
+  end: 1.9,
+  /** La fin est ajustée à ±50 ms pour que le raccord tombe au même endroit de l'onde. */
+  search: 0.05,
+  /** Fondu enchaîné au raccord (secondes de son joué). */
+  crossfade: 0.05,
+} as const;
+
+/**
+ * AMÉLIORATION #5 — points de boucle d'un enregistrement (secondes) : de 1,2 s à environ 1,9 s,
+ * la fin choisie là où l'onde ressemble le plus au début de la boucle (corrélation sur 60 ms) ;
+ * le raccord ne s'entend pas. null si l'enregistrement est trop court ou s'éteint avant.
+ */
+export function loopPoints(data: Float32Array, sampleRate: number, held = data.length / sampleRate): { start: number; end: number } | null {
+  if (data.length / sampleRate <= LOOP.minDuration) return null;
+  const win = Math.round(0.06 * sampleRate);
+  const s0 = Math.round(LOOP.start * sampleRate);
+  const lo = Math.round((LOOP.end - LOOP.search) * sampleRate);
+  const hi = Math.min(Math.round((LOOP.end + LOOP.search) * sampleRate), Math.round(held * sampleRate) - win, data.length - win);
+  if (hi < lo || s0 + win > data.length) return null;
+  let e0 = 0;
+  for (let i = s0; i < s0 + win; i++) e0 += data[i] * data[i];
+  let best = lo;
+  let bestScore = -Infinity;
+  for (let e = lo; e <= hi; e++) {
+    let dot = 0;
+    let energy = 0;
+    for (let i = 0; i < win; i++) {
+      dot += data[s0 + i] * data[e + i];
+      energy += data[e + i] * data[e + i];
+    }
+    const score = dot / Math.sqrt(e0 * energy + 1e-12);
+    if (score > bestScore) {
+      bestScore = score;
+      best = e;
+    }
+  }
+  return { start: LOOP.start, end: best / sampleRate };
+}
+
+/** Courbes de fondu enchaîné à puissance constante (pas de creux de volume au raccord). */
+const FADE_IN = Float32Array.from({ length: 32 }, (_, i) => Math.sin((Math.PI / 2) * (i / 31)));
+const FADE_OUT = Float32Array.from({ length: 32 }, (_, i) => Math.cos((Math.PI / 2) * (i / 31)));
+
 export class SampledFlute implements FlutePlayer {
   readonly ctx: BaseAudioContext;
   private output: AudioNode;
@@ -149,6 +197,8 @@ export class SampledFlute implements FlutePlayer {
   private contours = new Map<AudioBuffer, Contour>();
   /** AMÉLIORATION #2 — enregistrements joués sans vibrato (vibrato de synthèse ajouté). */
   private straight = new Map<AudioBuffer, boolean>();
+  /** AMÉLIORATION #5 — points de boucle de chaque enregistrement (calculés à sa première utilisation). */
+  private loops = new Map<AudioBuffer, { start: number; end: number } | null>();
   private pitchOf = new Map<AudioBuffer, number>();
   private noise: AudioBuffer;
   /** AMÉLIORATION #3 — hauteurs jouées par la flûte de référence faute d'enregistrement proche. */
@@ -335,7 +385,7 @@ export class SampledFlute implements FlutePlayer {
     velocity?: number,
     gate?: number,
     prevMidi?: number,
-  ): void {
+  ): { loop: boolean } | undefined {
     const source = chooseSource(midi, this.myNotes, this.notes);
     if (source.missing && !this.missing.has(midi)) {
       // AMÉLIORATION #3 — aucune de vos notes à ±2 demi-tons : flûte de référence, signalé une fois
@@ -393,25 +443,29 @@ export class SampledFlute implements FlutePlayer {
 
     this.breath(t, end, level, slurredIn, midi);
 
-    // Morceaux successifs de l'enregistrement, en fondu enchaîné, jusqu'à couvrir la note.
+    // AMÉLIORATION #5 — enregistrement de plus de 2 s : boucle de 1,2 à ~1,9 s (fondu de 50 ms),
+    // aussi longtemps que la note le demande, sans refaire l'attaque. Plus court : morceaux du son
+    // tenu en fondu enchaîné, comme avant.
+    if (!this.loops.has(buffer)) this.loops.set(buffer, loopPoints(buffer.getChannelData(0), buffer.sampleRate, held));
+    const loop = this.loops.get(buffer) ?? null;
+    const xf = loop ? LOOP.crossfade : CROSSFADE;
     let start = t;
     let offset = slurredIn ? 0.05 : 0; // en legato, on saute le début de l'attaque
     let first = true;
+    let looped = false;
     while (start < end + 0.2) {
-      // secondes de son tenu utilisables (au moins de quoi enchaîner, même très transposé)
-      const usable = Math.max(3 * CROSSFADE, (held - offset) / rate);
+      // fin de ce morceau (heure audio) : le suivant prend le relais pendant les `xf` dernières secondes
+      const segEnd = loop
+        ? start + Math.max(2 * xf, (loop.end - offset) / rate) + xf
+        : start + Math.max(3 * CROSSFADE, (held - offset) / rate);
       const src = c.createBufferSource();
       src.buffer = buffer;
       src.playbackRate.value = rate;
       const fade = c.createGain();
-      const segEnd = start + usable;
-      fade.gain.setValueAtTime(first ? 1 : 0, start);
-      if (!first) fade.gain.linearRampToValueAtTime(1, start + CROSSFADE);
       const continues = segEnd < end + 0.2;
-      if (continues) {
-        fade.gain.setValueAtTime(1, segEnd - CROSSFADE);
-        fade.gain.linearRampToValueAtTime(0, segEnd);
-      }
+      if (first) fade.gain.setValueAtTime(1, start);
+      else fade.gain.setValueCurveAtTime(FADE_IN, start, xf);
+      if (continues) fade.gain.setValueCurveAtTime(FADE_OUT, segEnd - xf, xf);
       const stopAt = Math.min(segEnd, end + 0.3);
       // Vibrato retardé, micro-désaccords et portamento sur la hauteur ; vibrato de volume effacé
       // au début de la note.
@@ -423,10 +477,12 @@ export class SampledFlute implements FlutePlayer {
       src.start(start, offset);
       src.stop(stopAt);
       if (!continues) break;
-      start = segEnd - CROSSFADE;
-      offset = LOOP_FROM;
+      start = segEnd - xf;
+      offset = loop ? loop.start : LOOP_FROM;
       first = false;
+      looped = loop !== null;
     }
+    return { loop: looped };
   }
 
   /** Souffle : bruit filtré, marqué à l'attaque d'une note détachée, discret pendant la tenue. */
