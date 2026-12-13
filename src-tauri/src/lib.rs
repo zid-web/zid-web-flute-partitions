@@ -90,7 +90,21 @@ fn is_progress_line(line: &str) -> bool {
         || line.contains("Book reaching")
         || line.contains("parts along")
         || line.contains("Exporting")
+        || is_blank_page_line(line)
 }
+
+/// Page sans portée (page de titre, préface, texte) : Audiveris ne trouve aucun système.
+/// Ce n'est pas un échec de lecture : la page est ignorée sans avertissement.
+fn is_blank_page_line(line: &str) -> bool {
+    line.contains("No system found")
+}
+
+/// Audiveris découpe une page en plusieurs « pages » (morceaux) dès qu'un système commence
+/// en retrait ; un scan un peu penché suffit à le tromper, et ces morceaux, exportés page par
+/// page, portent tous le même nom de fichier (`.mvtnull.mxl`) : seul le dernier restait
+/// (Gariboldi op. 132 n° 11 : 4 mesures sur 48). Découpage désactivé ; les fins de morceau
+/// sont retrouvées par `src/lib/omrPages.ts` (barre finale, premier système en retrait).
+const NO_INDENT_SPLIT: &str = "org.audiveris.omr.sheet.SystemManager.minIndentation=100";
 
 /// Demande d'annulation de la conversion en cours (bouton « Annuler » de l'import).
 static CANCEL: AtomicBool = AtomicBool::new(false);
@@ -134,7 +148,12 @@ fn run_audiveris(
     } else {
         Command::new(exe)
     };
-    cmd.arg("-batch").arg("-export").arg("-output").arg(out);
+    cmd.arg("-batch")
+        .arg("-constant")
+        .arg(NO_INDENT_SPLIT)
+        .arg("-export")
+        .arg("-output")
+        .arg(out);
     if let Some(n) = sheet {
         cmd.arg("-sheets").arg(n.to_string());
     }
@@ -293,7 +312,11 @@ fn convert_pdf_bytes(
                 }
                 let out = work.join(format!("p{n:03}"));
                 on_line(&format!("PAGE_START {n}"));
+                let blank = AtomicBool::new(false);
                 let line = |l: &str| {
+                    if is_blank_page_line(l) {
+                        blank.store(true, Ordering::SeqCst);
+                    }
                     if n == 1 {
                         if let Some(count) = sheets_in(l) {
                             set_total(count);
@@ -311,7 +334,9 @@ fn convert_pdf_bytes(
                     collect_mxl(&out, &mut files);
                 }
                 files.sort();
-                if files.is_empty() {
+                if files.is_empty() && blank.load(Ordering::SeqCst) {
+                    on_line(&format!("PAGE_DONE {n} empty"));
+                } else if files.is_empty() {
                     if !CANCEL.load(Ordering::SeqCst) {
                         failed.lock().unwrap().push(n);
                     }
@@ -397,6 +422,14 @@ mod tests {
         assert_eq!(sheets_in("| 1 sheet in x"), Some(1));
         assert_eq!(sheets_in("Exporting sheet"), None);
         assert_eq!(sheets_in("12 sheets in x"), Some(12));
+    }
+
+    #[test]
+    fn reconnait_une_page_sans_musique() {
+        let line = "WARN  [g11#1]  Book 2044 | Error processing stub org.audiveris.omr.step.StepException: No system found";
+        assert!(is_blank_page_line(line));
+        assert!(is_progress_line(line));
+        assert!(!is_blank_page_line("INFO  [g11#2]  PeakGraph 310  | Systems: #1[1] #2[2]"));
     }
 
     #[test]

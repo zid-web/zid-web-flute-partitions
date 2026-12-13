@@ -1,7 +1,7 @@
 /**
  * Avancement de la reconnaissance d'un PDF par Audiveris, d'après son journal (logique pure, testée).
  * L'application native traite les pages une par une, plusieurs à la fois : elle annonce le nombre
- * de pages (« PAGES 9 »), le début et la fin de chaque page (« PAGE_START 3 », « PAGE_DONE 3 ok »),
+ * de pages (« PAGES 9 »), le début et la fin de chaque page (« PAGE_START 3 », « PAGE_DONE 3 ok » ; « fail » si elle n'est pas reconnue, « empty » si elle n'a pas de portée),
  * et transmet le journal d'Audiveris, où chaque page passe par 20 étapes (LOAD, BINARY … PAGE).
  */
 export const OMR_STEPS = [
