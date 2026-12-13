@@ -1,5 +1,5 @@
 import type { CatalogEntry } from "./catalog";
-import { decodeTake, encodeTake, listTakes, saveTake, type StoredTake } from "./myFlute";
+import { decodeTake, encodeTake, listTakes, saveTake, setSynthVibratoOff, synthVibratoOff, type StoredTake } from "./myFlute";
 import { decodeRoom, encodeRoom, loadRoomImpulse, saveRoomImpulse, type RoomImpulse } from "./roomImpulse";
 
 /**
@@ -103,7 +103,14 @@ export async function exportUserScores(): Promise<string> {
   const takes = (await listTakes()).map(encodeTake);
   // AMÉLIORATION #1 — la salle importée fait partie de la sauvegarde (version 3).
   const room = await loadRoomImpulse();
-  return JSON.stringify({ format: BACKUP_FORMAT, version: 3, scores, takes, ...(room ? { room: encodeRoom(room) } : {}) });
+  return JSON.stringify({
+    format: BACKUP_FORMAT,
+    version: 3,
+    scores,
+    takes,
+    vibratoOff: synthVibratoOff(), // AMÉLIORATION #2 — notes sans vibrato de synthèse
+    ...(room ? { room: encodeRoom(room) } : {}),
+  });
 }
 
 /** Notes de « Ma flûte » d'un fichier de sauvegarde (aucune dans une sauvegarde de version 1). */
@@ -154,5 +161,7 @@ export async function restoreUserScores(text: string): Promise<{ scores: number;
   for (const score of scores) await run("readwrite", (s) => s.put(score));
   for (const take of takes) await saveTake(take);
   if (room) await saveRoomImpulse(room);
+  const vibratoOff = (JSON.parse(text) as { vibratoOff?: unknown }).vibratoOff;
+  if (Array.isArray(vibratoOff)) setSynthVibratoOff(vibratoOff.filter((m): m is number => Number.isInteger(m)));
   return { scores: scores.length, takes: takes.length, room: room !== null };
 }

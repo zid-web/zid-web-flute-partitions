@@ -1965,3 +1965,10 @@ button.link {
 .sound-diagnostic .diagnostic-missing { color: var(--bad); }
 .sound-diagnostic .diagnostic-log { margin: 0.3rem 0 0; padding-left: 0; list-style: none; font-family: ui-monospace, Menlo, monospace; font-size: 0.75rem; max-height: 14rem; overflow-y: auto; overflow-wrap: anywhere; }
 .sound-diagnostic .diagnostic-log li.warn { color: var(--bad); }
+
+/* AMÉLIORATION #2 — interrupteur « vibrato de synthèse » sur chaque carte de « Ma flûte » */
+.take-vibrato {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.9rem;
+}

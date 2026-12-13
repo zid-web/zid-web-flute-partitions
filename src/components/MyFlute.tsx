@@ -7,6 +7,8 @@ import {
   recordTake,
   saveTake,
   setMyFluteEnabled,
+  setSynthVibrato,
+  synthVibratoOff,
   DYNAMICS,
   type Dynamic,
   TAKE_SECONDS,
@@ -49,6 +51,8 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
   const [level, setLevel] = useState(0);
   const [results, setResults] = useState<Record<string, { ok: boolean; text: string } | undefined>>({});
   const [enabled, setEnabled] = useState(isMyFluteEnabled);
+  // AMÉLIORATION #2 — notes jouées sans vibrato de synthèse (réglage manuel, défaut : oui)
+  const [vibratoOff, setVibratoOff] = useState(() => new Set(synthVibratoOff()));
   const [error, setError] = useState<string | null>(null);
   const playCtx = useRef<AudioContext | null>(null);
   // AMÉLIORATION #1 — salle importée (réponse impulsionnelle)
@@ -57,7 +61,10 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
   const [roomMessage, setRoomMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   const refresh = useCallback(
-    () => Promise.all([listTakes().then(setTakes), loadRoomImpulse().then(setRoom)]).then(() => undefined),
+    () =>
+      Promise.all([listTakes().then(setTakes), loadRoomImpulse().then(setRoom)]).then(() => {
+        setVibratoOff(new Set(synthVibratoOff()));
+      }),
     [],
   );
   useEffect(() => {
@@ -316,6 +323,20 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
                   </>
                 )}
               </div>
+              {/* AMÉLIORATION #2 — vibrato de synthèse : réglage manuel par note (défaut : oui) */}
+              {recorded.has(midi) && (
+                <label className="take-vibrato">
+                  <input
+                    type="checkbox"
+                    checked={!vibratoOff.has(midi)}
+                    onChange={(e) => {
+                      setSynthVibrato(midi, e.target.checked);
+                      setVibratoOff(new Set(synthVibratoOff()));
+                    }}
+                  />{" "}
+                  Vibrato de synthèse : {vibratoOff.has(midi) ? "non (vibrato de l'enregistrement)" : "oui"}
+                </label>
+              )}
               {/* AMÉLIORATION #4 — grille des prises : 3 nuances × 2 prises, à remplir peu à peu */}
               <details className="take-grid">
                 <summary>

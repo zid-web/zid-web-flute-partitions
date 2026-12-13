@@ -93,12 +93,12 @@ export function vibratoContour(data: Float32Array, sampleRate: number, midi: num
   return { hop: step / sampleRate, start: (win + lag0) / 2 / sampleRate, cents, gain };
 }
 
-// AMÉLIORATION #2 — vibrato de synthèse pour les prises jouées sans vibrato.
+// AMÉLIORATION #2 — vibrato de synthèse (choisi note par note dans « Ma flûte »).
 
-/** En dessous de cette ampleur (cents, écart type), la prise est considérée « sans vibrato ». */
-export const NO_VIBRATO_CENTS = 2.5; // les graves de la flûte de référence vibrent à ~3,5 cents
-
-/** Ampleur du vibrato enregistré (écart type en cents, attaque exclue). */
+/**
+ * Ampleur du vibrato enregistré (écart type en cents, attaque exclue). Indication seulement (tests,
+ * mesures) : la décision d'ajouter un vibrato de synthèse est un réglage manuel par note.
+ */
 export function vibratoStrength(c: Contour): number {
   const from = Math.ceil(0.3 / c.hop);
   let sum = 0;
@@ -312,9 +312,11 @@ export function segmentCurves(
     const t = from + (i * length) / (n - 1);
     const w = flatten(e, t);
     const v = contour ? contourAt(contour, offset + (t - from) * rate) : { cents: 0, gain: 1 };
-    // AMÉLIORATION #2 — prise sans vibrato : vibrato de synthèse à la place du vibrato enregistré.
-    detune[i] = pitchOffset(e, t) + (synthetic ? synthVibrato(e, t) : -w * v.cents);
-    gain[i] = 1 + w * (v.gain - 1);
+    // AMÉLIORATION #2 — vibrato de synthèse choisi pour cette note : il REMPLACE le vibrato
+    // enregistré (effacé en entier), jamais les deux à la fois.
+    const erase = synthetic ? 1 : w;
+    detune[i] = pitchOffset(e, t) + (synthetic ? synthVibrato(e, t) : 0) - erase * v.cents;
+    gain[i] = 1 + erase * (v.gain - 1);
   }
   return { detune, gain };
 }

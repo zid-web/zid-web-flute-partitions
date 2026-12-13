@@ -29,7 +29,7 @@ import { recordResult, type PieceProgress } from "../lib/progress";
 import { COLORS, ScoreController } from "../lib/score";
 import { applyNoteEdit, canEditNote, type NoteEdit } from "../lib/noteEdit";
 import { updateUserScoreXml } from "../lib/userScores";
-import { isMyFluteEnabled, listTakes } from "../lib/myFlute";
+import { isMyFluteEnabled, listTakes, synthVibratoOff } from "../lib/myFlute";
 import { loadRoomImpulse } from "../lib/roomImpulse";
 import { PianoSampler } from "../lib/piano";
 import { SampledFlute, type FlutePlayer } from "../lib/sampler";
@@ -451,7 +451,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
     const loadFlute = (ctx: AudioContext): Promise<FlutePlayer> =>
       // AMÉLIORATION #1 — la salle importée (« Ma flûte » → Salle) accompagne les enregistrements.
       Promise.all([isMyFluteEnabled() ? listTakes() : Promise.resolve([]), loadRoomImpulse()])
-        .then(([takes, room]) => SampledFlute.load(ctx, import.meta.env.BASE_URL, takes, room?.data))
+        .then(([takes, room]) => SampledFlute.load(ctx, import.meta.env.BASE_URL, takes, room?.data, synthVibratoOff()))
         .then((f) => {
           setMyFluteSound(f.usesMyFlute);
           setSampledFlute(f); // AMÉLIORATION #8

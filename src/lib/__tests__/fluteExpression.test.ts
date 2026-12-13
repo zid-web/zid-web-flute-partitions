@@ -12,7 +12,6 @@ import {
   synthVibrato,
   vibratoContour,
   vibratoStrength,
-  NO_VIBRATO_CENTS,
 } from "../fluteExpression";
 
 /** La4 avec vibrato de 5 Hz (±20 cents) et 10 % de vibrato de volume. */
@@ -141,11 +140,11 @@ describe("courbes d'un morceau d'enregistrement", () => {
 });
 
 // AMÉLIORATION #2 — vibrato de synthèse
-describe("vibrato de synthèse (prises sans vibrato)", () => {
+describe("vibrato de synthèse (réglage par note)", () => {
   it("reconnaît une prise sans vibrato", () => {
     const rate = 44100;
     const straight = new Float32Array(rate * 3).map((_, i) => Math.sin((2 * Math.PI * 440 * i) / rate));
-    expect(vibratoStrength(vibratoContour(straight, rate, 69))).toBeLessThan(NO_VIBRATO_CENTS);
+    expect(vibratoStrength(vibratoContour(straight, rate, 69))).toBeLessThan(1);
     expect(vibratoStrength(vibratoContour(vibratoTone(), rate, 69))).toBeGreaterThan(10);
   });
 
@@ -178,6 +177,17 @@ describe("vibrato de synthèse (prises sans vibrato)", () => {
     const e = { ...noteExpression({ midi: 72, duration: 2, slurredIn: false }, seededRandom(9)), detune: 0, drift: [0, 0, 0, 0] as [number, number, number, number] };
     const { detune } = segmentCurves(e, undefined, 0, 2, 0, 1, 0.01, true);
     expect(detune[100]).toBeCloseTo(synthVibrato(e, 1), 4);
+  });
+
+  it("vibrato de synthèse choisi : le vibrato enregistré est effacé en entier (jamais les deux)", () => {
+    const contour = vibratoContour(vibratoTone(), 44100, 69);
+    const e = { ...noteExpression({ midi: 69, duration: 2.5, slurredIn: false }, seededRandom(3)), detune: 0, drift: [0, 0, 0, 0] as [number, number, number, number] };
+    const { detune, gain } = segmentCurves(e, contour, 0, 2.5, 0.5, 1, 0.01, true);
+    const late = Math.round((e.vibratoDelay + e.vibratoRise + 0.2) * 100); // vibrato enregistré normalement rendu ici
+    const t = late * 0.01;
+    const v = contourAt(contour, 0.5 + t);
+    expect(detune[late]).toBeCloseTo(synthVibrato(e, t) - v.cents, 4);
+    expect(gain[late]).toBeCloseTo(v.gain, 4);
   });
 });
 

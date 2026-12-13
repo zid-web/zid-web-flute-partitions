@@ -309,6 +309,38 @@ export function setMyFluteEnabled(on: boolean): void {
   }
 }
 
+// --- Vibrato de synthèse : réglage par note (AMÉLIORATION #2) ---------------------
+
+const NO_VIBRATO_PREF = "flute-partitions:vibrato-synthese-non";
+
+/**
+ * Notes de « Ma flûte » jouées SANS vibrato de synthèse (par défaut : avec). Réglage manuel sur
+ * chaque carte de note ; gardé sur l'appareil et dans la sauvegarde.
+ */
+export function synthVibratoOff(): number[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(NO_VIBRATO_PREF) ?? "[]") as unknown;
+    return Array.isArray(v) ? v.filter((m): m is number => Number.isInteger(m)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setSynthVibratoOff(notes: number[]): void {
+  try {
+    localStorage.setItem(NO_VIBRATO_PREF, JSON.stringify([...new Set(notes)].sort((a, b) => a - b)));
+  } catch {
+    // préférence non mémorisée
+  }
+}
+
+export function setSynthVibrato(midi: number, on: boolean): void {
+  const off = new Set(synthVibratoOff());
+  if (on) off.delete(midi);
+  else off.add(midi);
+  setSynthVibratoOff([...off]);
+}
+
 // --- Enregistrement au micro --------------------------------------------------
 
 /**

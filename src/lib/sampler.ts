@@ -2,7 +2,7 @@ import type { PianoNote } from "./accompaniment";
 import { midiToFreq, midiToName } from "./notes";
 import { type Dynamic, MY_FLUTE_REACH, type StoredTake, takeDynamic, takeSlot } from "./myFlute";
 import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
-import { type Contour, levelAt, NO_VIBRATO_CENTS, noteExpression, releaseFor, segmentCurves, vibratoContour, vibratoStrength } from "./fluteExpression";
+import { type Contour, levelAt, noteExpression, releaseFor, segmentCurves, vibratoContour } from "./fluteExpression";
 import { dynamicGain, type ScheduledNote } from "./synth";
 
 /**
@@ -176,7 +176,7 @@ export function describeNote(d: NoteDiagnostic): string {
     `vélocité ${Math.round(d.velocity)}`,
     `${d.duration.toFixed(2)} s`,
     `boucle ${d.loop ? "oui" : "non"}`,
-    d.synthVibrato ? "vibrato de synthèse" : "vibrato enregistré",
+    d.synthVibrato ? "vibrato de synthèse (réglage)" : "vibrato enregistré",
     ...(d.missing ? ["⚠️ pas de note de Ma flûte à ±2 demi-tons"] : []),
   ].join(" · ");
 }
@@ -250,8 +250,8 @@ export class SampledFlute implements FlutePlayer {
   private myNotes: number[] = [];
   /** Vibrato mesuré de chaque enregistrement (calculé à sa première utilisation). */
   private contours = new Map<AudioBuffer, Contour>();
-  /** AMÉLIORATION #2 — enregistrements joués sans vibrato (vibrato de synthèse ajouté). */
-  private straight = new Map<AudioBuffer, boolean>();
+  /** AMÉLIORATION #2 — prises de « Ma flûte » jouées avec le vibrato de synthèse (réglage par note). */
+  private straight = new Set<AudioBuffer>();
   /** AMÉLIORATION #5 — points de boucle de chaque enregistrement (calculés à sa première utilisation). */
   private loops = new Map<AudioBuffer, { start: number; end: number } | null>();
   private pitchOf = new Map<AudioBuffer, number>();
@@ -268,6 +268,7 @@ export class SampledFlute implements FlutePlayer {
     private buffers: Map<number, AudioBuffer>,
     takes: StoredTake[],
     room?: AudioBuffer,
+    vibratoOff: number[] = [],
   ) {
     this.ctx = ctx;
     this.notes = [...buffers.keys()].sort((a, b) => a - b);
@@ -277,6 +278,9 @@ export class SampledFlute implements FlutePlayer {
       const layers = this.mine.get(take.midi) ?? [];
       layers.push({ dynamic: takeDynamic(take), slot: takeSlot(take), buffer, cents: take.cents });
       this.myBuffers.add(buffer);
+      // AMÉLIORATION #2 — vibrato de synthèse sauf si désactivé pour cette note (la flûte de
+      // référence garde toujours son vibrato enregistré)
+      if (!vibratoOff.includes(take.midi)) this.straight.add(buffer);
       this.mine.set(take.midi, layers);
     }
     this.myNotes = [...this.mine.keys()].sort((a, b) => a - b);
@@ -346,6 +350,7 @@ export class SampledFlute implements FlutePlayer {
     baseUrl = import.meta.env.BASE_URL,
     takes: StoredTake[] = [],
     room?: ArrayBuffer | null,
+    vibratoOff: number[] = [],
   ) {
     const dir = `${baseUrl}samples/flute/`;
     const notes = (await (await fetch(`${dir}notes.json`)).json()) as number[];
@@ -365,7 +370,7 @@ export class SampledFlute implements FlutePlayer {
         console.warn("[flûte] Fichier de salle illisible : salle calculée utilisée.");
       }
     }
-    return new SampledFlute(ctx, new Map(entries), takes, roomBuffer);
+    return new SampledFlute(ctx, new Map(entries), takes, roomBuffer, vibratoOff);
   }
 
   async resume(): Promise<void> {
@@ -429,8 +434,6 @@ export class SampledFlute implements FlutePlayer {
     if (!c) {
       c = vibratoContour(buffer.getChannelData(0), buffer.sampleRate, midi);
       this.contours.set(buffer, c);
-      // seulement pour « Ma flûte » : la flûte de référence est enregistrée avec vibrato (« susvib »)
-      this.straight.set(buffer, this.myBuffers.has(buffer) && vibratoStrength(c) < NO_VIBRATO_CENTS);
     }
     return c;
   }
@@ -479,7 +482,7 @@ export class SampledFlute implements FlutePlayer {
     const level = sampleGain(midi) * dynamicGain(velocity);
     const held = this.ends.get(buffer) ?? buffer.duration;
     const contour = this.contour(buffer);
-    const synthetic = this.straight.get(buffer) ?? false; // AMÉLIORATION #2
+    const synthetic = this.straight.has(buffer); // AMÉLIORATION #2
     const c = this.ctx;
 
     // Enveloppe : attaque, enflement des notes longues, extinction.
