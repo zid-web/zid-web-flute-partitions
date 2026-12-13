@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import {
+  brightnessHz,
+  contourAt,
+  flatten,
+  levelAt,
+  noteExpression,
+  pitchOffset,
+  seededRandom,
+  segmentCurves,
+  vibratoContour,
+} from "../fluteExpression";
+
+/** La4 avec vibrato de 5 Hz (±20 cents) et 10 % de vibrato de volume. */
+function vibratoTone(rate = 44100, seconds = 3) {
+  const data = new Float32Array(rate * seconds);
+  let phase = 0;
+  for (let i = 0; i < data.length; i++) {
+    const t = i / rate;
+    const cents = 20 * Math.sin(2 * Math.PI * 5 * t);
+    phase += (2 * Math.PI * 440 * Math.pow(2, cents / 1200)) / rate;
+    data[i] = (1 + 0.1 * Math.sin(2 * Math.PI * 5 * t)) * (Math.sin(phase) + 0.3 * Math.sin(2 * phase));
+  }
+  return data;
+}
+
+describe("vibrato mesuré dans un enregistrement", () => {
+  const contour = vibratoContour(vibratoTone(), 44100, 69);
+
+  it("retrouve l'oscillation de hauteur (±20 cents, 5 Hz)", () => {
+    for (const t of [0.55, 0.6, 0.65, 1.05, 2.0]) {
+      expect(contourAt(contour, t).cents).toBeCloseTo(20 * Math.sin(2 * Math.PI * 5 * t), -0.6); // ±2 cents
+    }
+  });
+
+  it("le gain efface l'oscillation de volume", () => {
+    for (const t of [0.55, 0.6, 1.3]) {
+      const amp = 1 + 0.1 * Math.sin(2 * Math.PI * 5 * t);
+      expect(contourAt(contour, t).gain * amp).toBeCloseTo(1, 1);
+    }
+  });
+
+  it("note aiguë (Do7) aussi", () => {
+    const rate = 44100;
+    const data = new Float32Array(rate * 2);
+    let phase = 0;
+    for (let i = 0; i < data.length; i++) {
+      phase += (2 * Math.PI * 2093 * Math.pow(2, (15 * Math.sin(2 * Math.PI * 5 * (i / rate))) / 1200)) / rate;
+      data[i] = Math.sin(phase);
+    }
+    const c = vibratoContour(data, rate, 96);
+    expect(contourAt(c, 1.05).cents).toBeCloseTo(15, -0.6);
+  });
+
+  it("hors de l'enregistrement : rien à corriger", () => {
+    expect(contourAt(contour, -1)).toEqual({ cents: 0, gain: 1 });
+    expect(contourAt(contour, 99)).toEqual({ cents: 0, gain: 1 });
+  });
+});
+
+describe("expression de chaque note", () => {
+  const rand = seededRandom(7);
+
+  it("vibrato retardé : son droit au début, puis le vibrato enregistré revient", () => {
+    const e = noteExpression({ midi: 72, duration: 2, slurredIn: false }, rand);
+    expect(flatten(e, 0)).toBe(1);
+    expect(flatten(e, e.vibratoDelay)).toBe(1);
+    expect(flatten(e, e.vibratoDelay + e.vibratoRise + 0.1)).toBeCloseTo(1 - e.vibratoDepth, 6);
+    expect(e.vibratoDepth).toBeGreaterThan(0.6);
+    expect(e.vibratoDelay).toBeGreaterThanOrEqual(0.18);
+  });
+
+  it("note courte : jamais de vibrato", () => {
+    const e = noteExpression({ midi: 72, duration: 0.2, slurredIn: false }, rand);
+    expect(flatten(e, 0.15)).toBe(1);
+    expect(e.swell).toBe(0);
+  });
+
+  it("portamento : une note liée part de la précédente et glisse vers la sienne", () => {
+    const e = noteExpression({ midi: 74, prevMidi: 72, duration: 1, slurredIn: true }, rand);
+    expect(e.glideFrom).toBeLessThan(-60); // part sous la note (montée)
+    expect(e.glideFrom).toBeGreaterThan(-120);
+    expect(pitchOffset(e, 0) - pitchOffset(e, e.glideTime)).toBeLessThan(-60);
+    const tongued = noteExpression({ midi: 74, prevMidi: 72, duration: 1, slurredIn: false }, rand);
+    expect(tongued.glideFrom).toBe(0);
+    const leap = noteExpression({ midi: 84, prevMidi: 72, duration: 1, slurredIn: true }, rand);
+    expect(leap.glideFrom).toBe(0); // grand saut : pas de glissé
+  });
+
+  it("micro-désaccords : quelques cents au plus", () => {
+    for (let i = 0; i < 50; i++) {
+      const e = noteExpression({ midi: 70, duration: 1, slurredIn: false }, rand);
+      for (const t of [0, 0.3, 0.9]) expect(Math.abs(pitchOffset(e, t))).toBeLessThan(8);
+    }
+  });
+
+  it("variations : deux notes identiques ne sont pas jouées pareil", () => {
+    const a = noteExpression({ midi: 72, duration: 1, slurredIn: false }, rand);
+    const b = noteExpression({ midi: 72, duration: 1, slurredIn: false }, rand);
+    expect(a.level).not.toBe(b.level);
+    expect(a.vibratoDelay).not.toBe(b.vibratoDelay);
+    expect(Math.abs(20 * Math.log10(a.level))).toBeLessThanOrEqual(1);
+  });
+
+  it("notes longues : enflent puis se retirent un peu", () => {
+    const e = noteExpression({ midi: 72, duration: 3, slurredIn: false }, rand);
+    expect(levelAt(e, 1.35, 3)).toBeGreaterThan(levelAt(e, 0, 3));
+    expect(levelAt(e, 3, 3)).toBeLessThan(levelAt(e, 1.35, 3));
+  });
+
+  it("brillance : piano plus rond que forte, bornée", () => {
+    expect(brightnessHz(72, 0.3)).toBeLessThan(brightnessHz(72, 0.9));
+    expect(brightnessHz(60, 0.1)).toBeGreaterThanOrEqual(2200);
+    expect(brightnessHz(96, 1)).toBeLessThanOrEqual(12000);
+  });
+});
+
+describe("courbes d'un morceau d'enregistrement", () => {
+  it("efface le vibrato enregistré au début de la note, le rend ensuite", () => {
+    const contour = vibratoContour(vibratoTone(), 44100, 69);
+    const e = { ...noteExpression({ midi: 69, duration: 2.5, slurredIn: false }, seededRandom(3)), detune: 0, drift: [0, 0, 0, 0] as [number, number, number, number], vibratoDepth: 1 };
+    const { detune } = segmentCurves(e, contour, 0, 2.5, 0.5, 1);
+    // début : detune = −vibrato enregistré → son droit
+    for (const i of [5, 8, 12]) {
+      expect(detune[i] + contourAt(contour, 0.5 + i * 0.01).cents).toBeCloseTo(0, 4);
+    }
+    // vibrato installé : plus de correction
+    const late = Math.round((e.vibratoDelay + e.vibratoRise + 0.2) * 100);
+    expect(detune[late]).toBeCloseTo(0, 6);
+  });
+});
