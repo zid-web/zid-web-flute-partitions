@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeTake, encodeTake, missingNotes, TARGET_NOTES, upgradeTake } from "../myFlute";
-import { chooseSource, describeNote, dynamicFor, loopPoints, pickLayer, pickSample, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
+import { chooseSource, describeNote, dynamicFor, loopPoints, pickLayer, pickSample, roundRobinKey, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
 const NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96];
 
@@ -101,6 +101,23 @@ describe("plusieurs nuances et prises par note", () => {
     const pf = [{ dynamic: "p" as const, slot: 1 }, { dynamic: "f" as const, slot: 1 }];
     expect(pickLayer(pf, "mf", 0)?.dynamic).toBe("f");
     expect(pickLayer([], "mf", 0)).toBeUndefined();
+  });
+});
+
+describe("alternance des prises par note jouée", () => {
+  it("Do4 et Ré4 (même enregistrement) alternent chacun leurs prises", () => {
+    const layers = [{ dynamic: "mf" as const, slot: 1, name: "1" }, { dynamic: "mf" as const, slot: 2, name: "2" }];
+    const turns = new Map<string, number>();
+    const play = (midi: number) => {
+      const key = roundRobinKey(midi, "mf");
+      const turn = turns.get(key) ?? 0;
+      turns.set(key, turn + 1);
+      return pickLayer(layers, "mf", turn)?.name;
+    };
+    const melody = [60, 62, 60, 62, 60, 62].map(play);
+    expect(melody.filter((_, i) => i % 2 === 0)).toEqual(["1", "2", "1"]); // Do4
+    expect(melody.filter((_, i) => i % 2 === 1)).toEqual(["1", "2", "1"]); // Ré4
+    expect(roundRobinKey(60, "p")).not.toBe(roundRobinKey(60, "f"));
   });
 });
 

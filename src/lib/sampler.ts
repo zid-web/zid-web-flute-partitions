@@ -127,6 +127,16 @@ export function pickLayer<T extends { dynamic: Dynamic; slot: number }>(layers: 
   return undefined;
 }
 
+/**
+ * AMÉLIORATION #4 — compteur d'alternance des prises : un par note JOUÉE (et nuance), pas par
+ * enregistrement source. Avec un compteur par source, une mélodie qui alterne deux notes servies par
+ * le même enregistrement (Do4, Ré4 transposé, Do4, Ré4…) donnerait toujours la prise 1 à l'une et la
+ * prise 2 à l'autre ; ici chaque note alterne ses propres prises.
+ */
+export function roundRobinKey(midi: number, dynamic: Dynamic): string {
+  return `${midi}-${dynamic}`;
+}
+
 // AMÉLIORATION #8 — mode diagnostic.
 
 /** Ce qui a été joué pour une note : de quel enregistrement, comment. */
@@ -464,7 +474,7 @@ export class SampledFlute implements FlutePlayer {
     let mine: Layer | undefined;
     if (source.mine) {
       const wanted = dynamicFor(velocity, accent); // AMÉLIORATION #6 — accent → prise forte
-      const key = `${source.sample}-${wanted}`;
+      const key = roundRobinKey(midi, wanted);
       const turn = this.turns.get(key) ?? 0;
       this.turns.set(key, turn + 1);
       mine = pickLayer(this.mine.get(source.sample) ?? [], wanted, turn);
