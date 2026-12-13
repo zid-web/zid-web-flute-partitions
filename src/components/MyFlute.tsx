@@ -7,7 +7,13 @@ import {
   recordTake,
   saveTake,
   setMyFluteEnabled,
+  DYNAMICS,
+  type Dynamic,
   TAKE_SECONDS,
+  TAKES_PER_DYNAMIC,
+  takeDynamic,
+  takeId,
+  takeSlot,
   TARGET_NOTES,
   type StoredTake,
 } from "../lib/myFlute";
@@ -38,9 +44,10 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
   const restoreInput = useRef<HTMLInputElement>(null);
   const [backupMessage, setBackupMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [takes, setTakes] = useState<StoredTake[]>([]);
-  const [busy, setBusy] = useState<{ midi: number; phase: "countdown" | "recording"; count: number } | null>(null);
+  // AMÉLIORATION #4 — une case = note × nuance × prise (`id` = takeId)
+  const [busy, setBusy] = useState<{ id: string; midi: number; phase: "countdown" | "recording"; count: number } | null>(null);
   const [level, setLevel] = useState(0);
-  const [results, setResults] = useState<Record<number, { ok: boolean; text: string } | undefined>>({});
+  const [results, setResults] = useState<Record<string, { ok: boolean; text: string } | undefined>>({});
   const [enabled, setEnabled] = useState(isMyFluteEnabled);
   const [error, setError] = useState<string | null>(null);
   const playCtx = useRef<AudioContext | null>(null);
@@ -58,23 +65,24 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
     return () => void playCtx.current?.close();
   }, [refresh]);
 
-  async function record(midi: number) {
+  async function record(midi: number, dynamic: Dynamic = "mf", slot = 1) {
+    const id = takeId(midi, dynamic, slot);
     setError(null);
-    setResults((r) => ({ ...r, [midi]: undefined }));
+    setResults((r) => ({ ...r, [id]: undefined }));
     for (let n = 3; n > 0; n--) {
-      setBusy({ midi, phase: "countdown", count: n });
+      setBusy({ id, midi, phase: "countdown", count: n });
       await new Promise((r) => setTimeout(r, 800));
     }
-    setBusy({ midi, phase: "recording", count: TAKE_SECONDS });
+    setBusy({ id, midi, phase: "recording", count: TAKE_SECONDS });
     try {
       const { data, sampleRate } = await recordTake(TAKE_SECONDS, setLevel);
       const a = analyseTake(data, sampleRate, midi);
       if (a.ok && a.pcm) {
-        await saveTake({ midi, sampleRate, pcm: a.pcm, cents: a.cents ?? 0, recordedAt: Date.now() });
+        await saveTake({ midi, dynamic, slot, sampleRate, pcm: a.pcm, cents: a.cents ?? 0, recordedAt: Date.now() });
         void requestPersistentStorage();
         await refresh();
       }
-      setResults((r) => ({ ...r, [midi]: { ok: a.ok, text: a.message } }));
+      setResults((r) => ({ ...r, [id]: { ok: a.ok, text: a.message } }));
     } catch (e) {
       setError(
         e instanceof DOMException && e.name === "NotAllowedError"
@@ -98,10 +106,10 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
     src.start();
   }
 
-  async function remove(midi: number) {
-    if (!window.confirm(`Supprimer votre enregistrement du ${midiToName(midi)} ?`)) return;
-    await deleteTake(midi);
-    setResults((r) => ({ ...r, [midi]: undefined }));
+  async function remove(midi: number, dynamic: Dynamic = "mf", slot = 1) {
+    if (!window.confirm(`Supprimer votre enregistrement du ${midiToName(midi)} (${dynamic}, prise ${slot}) ?`)) return;
+    await deleteTake(midi, dynamic, slot);
+    setResults((r) => ({ ...r, [takeId(midi, dynamic, slot)]: undefined }));
     await refresh();
   }
 
@@ -127,7 +135,9 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
     }
   }
 
-  const recorded = new Map(takes.map((t) => [t.midi, t]));
+  // AMÉLIORATION #4 — prises par case ; une note compte dès qu'elle a une prise
+  const byId = new Map(takes.map((t) => [takeId(t.midi, takeDynamic(t), takeSlot(t)), t]));
+  const recorded = new Set(takes.map((t) => t.midi));
 
   return (
     <main className="player my-flute">
@@ -138,7 +148,7 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
         <div className="player-title">
           <strong>🎙️ Ma flûte</strong>
           <span>
-            {recorded.size} / {TARGET_NOTES.length} notes enregistrées
+            {recorded.size} / {TARGET_NOTES.length} notes enregistrées · {takes.length} prise{takes.length > 1 ? "s" : ""}
           </span>
         </div>
       </header>
@@ -267,22 +277,24 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
 
       <ul className="cards take-list">
         {TARGET_NOTES.map((midi) => {
-          const take = recorded.get(midi);
-          const result = results[midi];
+          const take = byId.get(takeId(midi));
+          const result = results[takeId(midi)];
           const mine = busy?.midi === midi;
+          const extra = takes.filter((t) => t.midi === midi && !(takeDynamic(t) === "mf" && takeSlot(t) === 1)).length;
           return (
-            <li key={midi} className={`card take${take ? " done" : ""}`}>
+            <li key={midi} className={`card take${recorded.has(midi) ? " done" : ""}`}>
               <div className="take-head">
                 <strong className="title">{midiToName(midi)}</strong>
                 <span className="take-status">
-                  {take ? `✅ enregistrée le ${dateFormat.format(take.recordedAt)}` : "à enregistrer"}
+                  {take ? `✅ enregistrée le ${dateFormat.format(take.recordedAt)}` : recorded.has(midi) ? "✅ autres prises" : "à enregistrer"}
                 </span>
               </div>
               <Fingering midi={midi} />
               {mine && busy.phase === "countdown" && <p className="take-live">Préparez-vous… {busy.count}</p>}
               {mine && busy.phase === "recording" && (
                 <div className="take-live" aria-live="polite">
-                  🔴 Jouez le {midiToName(midi)} et tenez-le…
+                  🔴 Jouez le {midiToName(midi)}
+                  {busy.id !== takeId(midi) ? ` ${busy.id.split("-")[1]}` : ""} et tenez-le…
                   <span className="level-meter" aria-hidden>
                     <span style={{ width: `${Math.min(100, level * 400)}%` }} />
                   </span>
@@ -304,6 +316,54 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
                   </>
                 )}
               </div>
+              {/* AMÉLIORATION #4 — grille des prises : 3 nuances × 2 prises, à remplir peu à peu */}
+              <details className="take-grid">
+                <summary>
+                  Nuances et prises{extra ? ` (${extra} de plus)` : ""}
+                </summary>
+                <p className="muted">
+                  p = doux, mf = moyen, f = fort. « Écouter » choisit la prise de la nuance écrite et alterne les
+                  prises sur les notes répétées.
+                </p>
+                <table>
+                  <tbody>
+                    {DYNAMICS.map((dynamic) => (
+                      <tr key={dynamic}>
+                        <th scope="row">{dynamic}</th>
+                        {Array.from({ length: TAKES_PER_DYNAMIC }, (_, k) => k + 1).map((slot) => {
+                          const id = takeId(midi, dynamic, slot);
+                          const t = byId.get(id);
+                          const r = results[id];
+                          return (
+                            <td key={slot} className={t ? "done" : ""}>
+                              <span className="slot-name">prise {slot}</span>
+                              {t ? (
+                                <>
+                                  <button disabled={busy !== null} onClick={() => listen(t)} aria-label={`Écouter ${dynamic} prise ${slot}`}>
+                                    ▶
+                                  </button>
+                                  <button disabled={busy !== null} onClick={() => void record(midi, dynamic, slot)} aria-label={`Recommencer ${dynamic} prise ${slot}`}>
+                                    🎙️
+                                  </button>
+                                  <button className="ghost" disabled={busy !== null} onClick={() => void remove(midi, dynamic, slot)} aria-label={`Supprimer ${dynamic} prise ${slot}`}>
+                                    ✕
+                                  </button>
+                                </>
+                              ) : (
+                                <button disabled={busy !== null} onClick={() => void record(midi, dynamic, slot)} aria-label={`Enregistrer ${dynamic} prise ${slot}`}>
+                                  ＋ 🎙️
+                                </button>
+                              )}
+                              {busy?.id === id && <span className="slot-live">{busy.phase === "countdown" ? busy.count : "🔴"}</span>}
+                              {r && !r.ok && <span className="take-result bad">{r.text}</span>}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
             </li>
           );
         })}

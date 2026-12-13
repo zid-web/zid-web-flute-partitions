@@ -144,8 +144,17 @@ export function analyseTake(data: Float32Array, sampleRate: number, targetMidi: 
 
 // --- Stockage sur l'appareil ------------------------------------------------
 
+// AMÉLIORATION #4 — plusieurs prises par note : 3 nuances × 2 prises.
+export type Dynamic = "p" | "mf" | "f";
+export const DYNAMICS: readonly Dynamic[] = ["p", "mf", "f"];
+export const TAKES_PER_DYNAMIC = 2;
+
 export interface StoredTake {
   midi: number;
+  /** AMÉLIORATION #4 — nuance de la prise ; absente (anciennes prises) = mf. */
+  dynamic?: Dynamic;
+  /** AMÉLIORATION #4 — numéro de prise (1 ou 2) ; absent = 1. */
+  slot?: number;
   sampleRate: number;
   pcm: Float32Array;
   /** Écart de justesse mesuré : corrigé à la lecture. */
@@ -153,13 +162,37 @@ export interface StoredTake {
   recordedAt: number;
 }
 
+export const takeDynamic = (t: StoredTake): Dynamic => t.dynamic ?? "mf";
+export const takeSlot = (t: StoredTake): number => t.slot ?? 1;
+/** Identifiant d'une case de la grille (note × nuance × prise). */
+export const takeId = (midi: number, dynamic: Dynamic = "mf", slot = 1): string => `${midi}-${dynamic}-${slot}`;
+
 const DB_NAME = "flute-ma-flute";
-const STORE = "takes";
+/** Version 1 : une prise par note (clé = hauteur). Version 2 : une prise par case (clé = id). */
+const OLD_STORE = "takes";
+const STORE = "prises";
+
+/** AMÉLIORATION #4 — une prise de l'ancien stockage devient « mf, prise 1 ». */
+export function upgradeTake(old: StoredTake): StoredTake & { id: string } {
+  const take = { ...old, dynamic: takeDynamic(old), slot: takeSlot(old) };
+  return { ...take, id: takeId(take.midi, take.dynamic, take.slot) };
+}
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "midi" });
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = (e) => {
+      const db = req.result;
+      const store = db.createObjectStore(STORE, { keyPath: "id" });
+      // AMÉLIORATION #4 — reprise des prises enregistrées avant (version 1), dans la même transaction
+      if (e.oldVersion >= 1 && db.objectStoreNames.contains(OLD_STORE)) {
+        const old = req.transaction!.objectStore(OLD_STORE).getAll();
+        old.onsuccess = () => {
+          for (const take of old.result as StoredTake[]) store.put(upgradeTake(take));
+          db.deleteObjectStore(OLD_STORE);
+        };
+      }
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error("Stockage local indisponible."));
   });
@@ -180,18 +213,20 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
 
 export async function listTakes(): Promise<StoredTake[]> {
   try {
-    return (await run<StoredTake[]>("readonly", (s) => s.getAll())).sort((a, b) => a.midi - b.midi);
+    return (await run<StoredTake[]>("readonly", (s) => s.getAll()))
+      .map((t) => ({ ...t, dynamic: takeDynamic(t), slot: takeSlot(t) }))
+      .sort((a, b) => a.midi - b.midi || DYNAMICS.indexOf(takeDynamic(a)) - DYNAMICS.indexOf(takeDynamic(b)) || takeSlot(a) - takeSlot(b));
   } catch {
     return [];
   }
 }
 
 export async function saveTake(take: StoredTake): Promise<void> {
-  await run("readwrite", (s) => s.put(take));
+  await run("readwrite", (s) => s.put(upgradeTake(take)));
 }
 
-export async function deleteTake(midi: number): Promise<void> {
-  await run("readwrite", (s) => s.delete(midi));
+export async function deleteTake(midi: number, dynamic: Dynamic = "mf", slot = 1): Promise<void> {
+  await run("readwrite", (s) => s.delete(takeId(midi, dynamic, slot)));
 }
 
 // --- Sauvegarde (fichier gardé par l'utilisateur, jamais envoyé) -----------------
@@ -199,6 +234,9 @@ export async function deleteTake(midi: number): Promise<void> {
 /** Une note de « Ma flûte » dans un fichier de sauvegarde : son en 16 bits, encodé en base64. */
 export interface BackupTake {
   midi: number;
+  /** AMÉLIORATION #4 — depuis la sauvegarde v3 ; absents = mf, prise 1. */
+  dynamic?: Dynamic;
+  slot?: number;
   sampleRate: number;
   cents: number;
   recordedAt: number;
@@ -212,7 +250,7 @@ export function encodeTake(take: StoredTake): BackupTake {
   const bytes = new Uint8Array(ints.buffer);
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { midi: take.midi, sampleRate: take.sampleRate, cents: take.cents, recordedAt: take.recordedAt, pcm16: btoa(bin) };
+  return { midi: take.midi, dynamic: takeDynamic(take), slot: takeSlot(take), sampleRate: take.sampleRate, cents: take.cents, recordedAt: take.recordedAt, pcm16: btoa(bin) };
 }
 
 /** Relit une note sauvegardée ; null si elle est abîmée ou n'est pas une note à enregistrer. */
@@ -222,7 +260,9 @@ export function decodeTake(t: unknown): StoredTake | null {
     !b ||
     !(TARGET_NOTES as readonly number[]).includes(Number(b.midi)) ||
     !(Number(b.sampleRate) >= 8000 && Number(b.sampleRate) <= 192000) ||
-    typeof b.pcm16 !== "string"
+    typeof b.pcm16 !== "string" ||
+    (b.dynamic !== undefined && !DYNAMICS.includes(b.dynamic)) ||
+    (b.slot !== undefined && !(Number.isInteger(b.slot) && b.slot >= 1 && b.slot <= TAKES_PER_DYNAMIC))
   ) {
     return null;
   }
@@ -240,6 +280,8 @@ export function decodeTake(t: unknown): StoredTake | null {
   for (let i = 0; i < ints.length; i++) pcm[i] = ints[i] / 32767;
   return {
     midi: Number(b.midi),
+    dynamic: b.dynamic ?? "mf",
+    slot: b.slot ?? 1,
     sampleRate: Number(b.sampleRate),
     pcm,
     cents: Number.isFinite(Number(b.cents)) ? Number(b.cents) : 0,

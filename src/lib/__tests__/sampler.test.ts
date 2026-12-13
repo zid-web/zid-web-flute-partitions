@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { missingNotes, TARGET_NOTES } from "../myFlute";
-import { chooseSource, pickSample, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
+import { decodeTake, encodeTake, missingNotes, TARGET_NOTES, upgradeTake } from "../myFlute";
+import { chooseSource, dynamicFor, pickLayer, pickSample, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
 const NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96];
 
@@ -71,5 +71,55 @@ describe("rapport « notes manquantes »", () => {
   it("toute la tessiture (Si♭3 → Ré7) est couverte quand toutes les notes sont enregistrées", () => {
     const all = Array.from({ length: 98 - 58 + 1 }, (_, i) => 58 + i);
     expect(missingNotes(all, [...TARGET_NOTES])).toEqual([]);
+  });
+});
+
+// AMÉLIORATION #4 — nuances et prises
+describe("plusieurs nuances et prises par note", () => {
+  it("nuance d'après la force (MIDI < 60 → p, < 100 → mf, sinon f) ; accent → f", () => {
+    expect(dynamicFor(0.4)).toBe("p"); // ≈ 51
+    expect(dynamicFor(0.68)).toBe("mf"); // ≈ 86
+    expect(dynamicFor(0.85)).toBe("f"); // ≈ 108
+    expect(dynamicFor(0.4, true)).toBe("f");
+    expect(dynamicFor()).toBe("mf");
+  });
+
+  it("alterne les prises d'une même nuance (round-robin)", () => {
+    const layers = [
+      { dynamic: "mf" as const, slot: 2, name: "mf2" },
+      { dynamic: "mf" as const, slot: 1, name: "mf1" },
+      { dynamic: "f" as const, slot: 1, name: "f1" },
+    ];
+    expect([0, 1, 2, 3].map((turn) => pickLayer(layers, "mf", turn)?.name)).toEqual(["mf1", "mf2", "mf1", "mf2"]);
+    expect([0, 1].map((turn) => pickLayer(layers, "f", turn)?.name)).toEqual(["f1", "f1"]);
+  });
+
+  it("nuance absente : la plus proche (p → mf → f, f → mf → p)", () => {
+    const onlyMf = [{ dynamic: "mf" as const, slot: 1 }];
+    expect(pickLayer(onlyMf, "p", 0)).toBe(onlyMf[0]);
+    expect(pickLayer(onlyMf, "f", 0)).toBe(onlyMf[0]);
+    const pf = [{ dynamic: "p" as const, slot: 1 }, { dynamic: "f" as const, slot: 1 }];
+    expect(pickLayer(pf, "mf", 0)?.dynamic).toBe("f");
+    expect(pickLayer([], "mf", 0)).toBeUndefined();
+  });
+});
+
+describe("stockage des prises (version 2) et sauvegarde v3", () => {
+  const pcm = new Float32Array(480).map((_, i) => 0.3 * Math.sin(i / 7));
+
+  it("une ancienne prise devient « mf, prise 1 »", () => {
+    expect(upgradeTake({ midi: 69, sampleRate: 48000, pcm, cents: 2, recordedAt: 1 })).toMatchObject({ id: "69-mf-1", dynamic: "mf", slot: 1 });
+    expect(upgradeTake({ midi: 69, dynamic: "p", slot: 2, sampleRate: 48000, pcm, cents: 2, recordedAt: 1 }).id).toBe("69-p-2");
+  });
+
+  it("garde nuance et prise dans la sauvegarde ; sauvegarde v2 → mf / 1 ; valeurs abîmées refusées", () => {
+    const back = decodeTake(JSON.parse(JSON.stringify(encodeTake({ midi: 72, dynamic: "f", slot: 2, sampleRate: 44100, pcm, cents: 0, recordedAt: 5 }))));
+    expect(back).toMatchObject({ midi: 72, dynamic: "f", slot: 2 });
+    const v2 = encodeTake({ midi: 72, sampleRate: 44100, pcm, cents: 0, recordedAt: 5 });
+    delete v2.dynamic;
+    delete v2.slot;
+    expect(decodeTake(v2)).toMatchObject({ dynamic: "mf", slot: 1 });
+    expect(decodeTake({ ...v2, dynamic: "ff" })).toBeNull();
+    expect(decodeTake({ ...v2, slot: 3 })).toBeNull();
   });
 });

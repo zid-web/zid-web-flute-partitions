@@ -1,6 +1,6 @@
 import type { PianoNote } from "./accompaniment";
 import { midiToFreq, midiToName } from "./notes";
-import { MY_FLUTE_REACH, type StoredTake } from "./myFlute";
+import { type Dynamic, MY_FLUTE_REACH, type StoredTake, takeDynamic, takeSlot } from "./myFlute";
 import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
 import { type Contour, levelAt, NO_VIBRATO_CENTS, noteExpression, segmentCurves, vibratoContour, vibratoStrength } from "./fluteExpression";
 import { dynamicGain, type ScheduledNote } from "./synth";
@@ -91,6 +91,42 @@ export function transposeCutoff(midi: number, ratio: number): number | null {
   return Math.max(4000 / ratio, 3 * midiToFreq(midi));
 }
 
+// AMÉLIORATION #4 — plusieurs nuances et prises par note.
+
+/** Une prise de « Ma flûte » prête à jouer. */
+export interface Layer {
+  dynamic: Dynamic;
+  slot: number;
+  buffer: AudioBuffer;
+  cents: number;
+}
+
+/**
+ * Nuance de la prise à jouer d'après la force de la note (0–1, mf ≈ 0,68 ; en MIDI : < 60 → p,
+ * < 100 → mf, sinon f). Un accent joue la prise forte.
+ */
+export function dynamicFor(velocity = 0.68, accent = false): Dynamic {
+  if (accent) return "f";
+  const midiVelocity = velocity * 127;
+  return midiVelocity < 60 ? "p" : midiVelocity < 100 ? "mf" : "f";
+}
+
+/** Nuances de repli, de la plus proche à la plus lointaine. */
+const FALLBACK: Record<Dynamic, Dynamic[]> = { p: ["p", "mf", "f"], mf: ["mf", "f", "p"], f: ["f", "mf", "p"] };
+
+/**
+ * Prise à jouer parmi celles d'une note : la nuance voulue, sinon la plus proche (le volume suit
+ * toujours la nuance écrite : les prises sont égalisées à l'enregistrement) ; parmi ses prises,
+ * à tour de rôle (`turn` = nombre de fois déjà jouée) pour éviter l'effet « mitraillette ».
+ */
+export function pickLayer<T extends { dynamic: Dynamic; slot: number }>(layers: T[], wanted: Dynamic, turn: number): T | undefined {
+  for (const d of FALLBACK[wanted]) {
+    const takes = layers.filter((l) => l.dynamic === d).sort((a, b) => a.slot - b.slot);
+    if (takes.length) return takes[turn % takes.length];
+  }
+  return undefined;
+}
+
 /** Volume selon le registre : la flûte est douce dans le grave et plus brillante dans l'aigu. */
 export function sampleGain(midi: number): number {
   return 0.85 + 0.35 * Math.min(1, Math.max(0, (midi - 60) / 30));
@@ -105,7 +141,9 @@ export class SampledFlute implements FlutePlayer {
   private bus: GainNode;
   private notes: number[];
   private ends = new Map<AudioBuffer, number>();
-  private mine = new Map<number, { buffer: AudioBuffer; cents: number }>();
+  /** AMÉLIORATION #4 — prises de « Ma flûte » par hauteur, et tour de chaque (hauteur, nuance). */
+  private mine = new Map<number, Layer[]>();
+  private turns = new Map<string, number>();
   private myNotes: number[] = [];
   /** Vibrato mesuré de chaque enregistrement (calculé à sa première utilisation). */
   private contours = new Map<AudioBuffer, Contour>();
@@ -129,12 +167,14 @@ export class SampledFlute implements FlutePlayer {
     for (const take of takes) {
       const buffer = ctx.createBuffer(1, take.pcm.length, take.sampleRate);
       buffer.copyToChannel(new Float32Array(take.pcm), 0);
-      this.mine.set(take.midi, { buffer, cents: take.cents });
+      const layers = this.mine.get(take.midi) ?? [];
+      layers.push({ dynamic: takeDynamic(take), slot: takeSlot(take), buffer, cents: take.cents });
+      this.mine.set(take.midi, layers);
     }
     this.myNotes = [...this.mine.keys()].sort((a, b) => a - b);
     for (const [midi, buffer] of buffers) this.pitchOf.set(buffer, midi);
-    for (const [midi, m] of this.mine) this.pitchOf.set(m.buffer, midi);
-    for (const buffer of [...buffers.values(), ...[...this.mine.values()].map((m) => m.buffer)]) {
+    for (const [midi, layers] of this.mine) for (const l of layers) this.pitchOf.set(l.buffer, midi);
+    for (const buffer of this.pitchOf.keys()) {
       this.ends.set(buffer, sustainEnd(buffer.getChannelData(0), buffer.sampleRate));
     }
     const compressor = ctx.createDynamicsCompressor();
@@ -302,7 +342,15 @@ export class SampledFlute implements FlutePlayer {
       this.missing.add(midi);
       console.warn(`[flûte] ${midiToName(midi)} : aucune note de « Ma flûte » à ±2 demi-tons, flûte de référence utilisée.`);
     }
-    const mine = source.mine ? this.mine.get(source.sample) : undefined;
+    // AMÉLIORATION #4 — prise de la nuance voulue, à tour de rôle
+    let mine: Layer | undefined;
+    if (source.mine) {
+      const wanted = dynamicFor(velocity);
+      const key = `${source.sample}-${wanted}`;
+      const turn = this.turns.get(key) ?? 0;
+      this.turns.set(key, turn + 1);
+      mine = pickLayer(this.mine.get(source.sample) ?? [], wanted, turn);
+    }
     const buffer = mine?.buffer ?? this.buffers.get(source.sample);
     if (!buffer) return;
     // transposition, et correction de la justesse mesurée à l'enregistrement de « Ma flûte »
