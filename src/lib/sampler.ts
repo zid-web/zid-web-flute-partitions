@@ -1,6 +1,7 @@
 import type { PianoNote } from "./accompaniment";
 import { midiToFreq } from "./notes";
 import { MY_FLUTE_REACH, type StoredTake } from "./myFlute";
+import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
 import { type Contour, levelAt, noteExpression, segmentCurves, vibratoContour } from "./fluteExpression";
 import { dynamicGain, type ScheduledNote } from "./synth";
 
@@ -88,7 +89,6 @@ const CROSSFADE = 0.25;
 export class SampledFlute implements FlutePlayer {
   readonly ctx: BaseAudioContext;
   private output: AudioNode;
-  private reverbIn: AudioNode;
   private bus: GainNode;
   private notes: number[];
   private ends = new Map<AudioBuffer, number>();
@@ -98,12 +98,15 @@ export class SampledFlute implements FlutePlayer {
   private contours = new Map<AudioBuffer, Contour>();
   private pitchOf = new Map<AudioBuffer, number>();
   private noise: AudioBuffer;
+  /** AMÉLIORATION #1 — vrai si la salle importée par l'utilisateur est utilisée. */
+  roomLoaded = false;
 
   private constructor(
     ctx: BaseAudioContext,
     private buffers: Map<number, AudioBuffer>,
     takes: StoredTake[],
     private only = false,
+    room?: AudioBuffer,
   ) {
     this.ctx = ctx;
     this.notes = [...buffers.keys()].sort((a, b) => a - b);
@@ -141,16 +144,22 @@ export class SampledFlute implements FlutePlayer {
     top.type = "lowpass";
     top.frequency.value = 9000;
     top.Q.value = 0.5;
-    body.connect(warmth).connect(soft).connect(top).connect(compressor);
-    this.output = body;
     this.noise = whiteNoise(ctx, 2);
-    // Un peu de salle : les enregistrements sont assez secs.
+    // AMÉLIORATION #1 — réverbération à convolution sur la sortie globale : la salle importée par
+    // l'utilisateur (« Ma flûte » → Salle), sinon une salle calculée (secours algorithmique) ;
+    // 25 % de son réverbéré, 75 % de son direct.
     const reverb = ctx.createConvolver();
-    reverb.buffer = roomImpulse(ctx, 1.4);
+    reverb.normalize = true;
+    reverb.buffer = room ?? roomImpulse(ctx, 1.8);
+    this.roomLoaded = room !== undefined;
+    const dry = ctx.createGain();
+    dry.gain.value = REVERB_DRY;
     const wet = ctx.createGain();
-    wet.gain.value = 0.16;
-    reverb.connect(wet).connect(compressor);
-    this.reverbIn = reverb;
+    wet.gain.value = REVERB_WET;
+    top.connect(dry).connect(compressor);
+    top.connect(reverb).connect(wet).connect(compressor);
+    body.connect(warmth).connect(soft).connect(top);
+    this.output = body;
     this.bus = this.newBus();
   }
 
@@ -168,6 +177,7 @@ export class SampledFlute implements FlutePlayer {
     baseUrl = import.meta.env.BASE_URL,
     takes: StoredTake[] = [],
     only = false,
+    room?: ArrayBuffer | null,
   ) {
     const dir = `${baseUrl}samples/flute/`;
     const notes = (await (await fetch(`${dir}notes.json`)).json()) as number[];
@@ -178,7 +188,16 @@ export class SampledFlute implements FlutePlayer {
         return [midi, await ctx.decodeAudioData(await res.arrayBuffer())] as const;
       }),
     );
-    return new SampledFlute(ctx, new Map(entries), takes, only);
+    // AMÉLIORATION #1 — salle importée ; illisible → salle calculée.
+    let roomBuffer: AudioBuffer | undefined;
+    if (room) {
+      try {
+        roomBuffer = await ctx.decodeAudioData(room.slice(0));
+      } catch {
+        console.warn("[flûte] Fichier de salle illisible : salle calculée utilisée.");
+      }
+    }
+    return new SampledFlute(ctx, new Map(entries), takes, only, roomBuffer);
   }
 
   async resume(): Promise<void> {
@@ -231,7 +250,6 @@ export class SampledFlute implements FlutePlayer {
   private newBus(): GainNode {
     const bus = this.ctx.createGain();
     bus.connect(this.output);
-    bus.connect(this.reverbIn);
     return bus;
   }
 

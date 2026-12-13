@@ -14,6 +14,14 @@ import {
   type StoredTake,
 } from "../lib/myFlute";
 import { midiToName } from "../lib/notes";
+import {
+  CC0_IMPULSE_LINK,
+  deleteRoomImpulse,
+  loadRoomImpulse,
+  MAX_ROOM_BYTES,
+  saveRoomImpulse,
+  type RoomImpulse,
+} from "../lib/roomImpulse";
 import { requestPersistentStorage } from "../lib/userScores";
 import { Fingering } from "./Fingering";
 
@@ -39,8 +47,15 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
   const [only, setOnly] = useState(isMyFluteOnly);
   const [error, setError] = useState<string | null>(null);
   const playCtx = useRef<AudioContext | null>(null);
+  // AMÉLIORATION #1 — salle importée (réponse impulsionnelle)
+  const roomInput = useRef<HTMLInputElement>(null);
+  const [room, setRoom] = useState<RoomImpulse | null>(null);
+  const [roomMessage, setRoomMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
-  const refresh = useCallback(() => listTakes().then(setTakes), []);
+  const refresh = useCallback(
+    () => Promise.all([listTakes().then(setTakes), loadRoomImpulse().then(setRoom)]).then(() => undefined),
+    [],
+  );
   useEffect(() => {
     void refresh();
     return () => void playCtx.current?.close();
@@ -91,6 +106,28 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
     await deleteTake(midi);
     setResults((r) => ({ ...r, [midi]: undefined }));
     await refresh();
+  }
+
+  // AMÉLIORATION #1 — import d'une réponse de salle : vérifiée (lisible par le navigateur), gardée
+  // sur l'appareil, utilisée par « Écouter » à la place de la salle calculée.
+  async function importRoom(file: File) {
+    setRoomMessage(null);
+    if (file.size > MAX_ROOM_BYTES) {
+      setRoomMessage({ text: "Fichier trop gros : une réponse de salle de quelques secondes suffit.", error: true });
+      return;
+    }
+    try {
+      const data = await file.arrayBuffer();
+      const ctx = new OfflineAudioContext(1, 1, 44100);
+      const decoded = await ctx.decodeAudioData(data.slice(0));
+      if (decoded.duration < 0.1 || decoded.duration > 15) throw new Error("durée");
+      await saveRoomImpulse({ name: file.name, data, addedAt: Date.now() });
+      void requestPersistentStorage();
+      await refresh();
+      setRoomMessage({ text: `✅ Salle « ${file.name} » (${decoded.duration.toFixed(1)} s) : utilisée par « Écouter ».` });
+    } catch {
+      setRoomMessage({ text: "Ce fichier n'est pas une réponse de salle lisible (WAV de 0,1 à 15 s attendu).", error: true });
+    }
   }
 
   const recorded = new Map(takes.map((t) => [t.midi, t]));
@@ -144,10 +181,57 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
           />
           Uniquement ma flûte (jamais la flûte de référence)
         </label>
+        {/* AMÉLIORATION #1 — salle (réverbération à convolution) */}
+        <div className="room">
+          <p>
+            🏛️ <b>Salle</b> :{" "}
+            {room ? (
+              <>
+                « {room.name} »{" "}
+                <button
+                  className="ghost"
+                  disabled={busy !== null}
+                  onClick={() => void deleteRoomImpulse().then(refresh).then(() => setRoomMessage(null))}
+                >
+                  Retirer
+                </button>
+              </>
+            ) : (
+              "salle calculée par l'application"
+            )}{" "}
+            <button className="ghost" disabled={busy !== null} onClick={() => roomInput.current?.click()}>
+              📂 Importer une salle (.wav)
+            </button>
+          </p>
+          <p className="muted">
+            Une « réponse impulsionnelle » enregistrée dans une vraie salle donne une réverbération naturelle. Vous en
+            trouverez en domaine public (CC0) sur{" "}
+            <a href={CC0_IMPULSE_LINK} target="_blank" rel="noreferrer">
+              Freesound
+            </a>{" "}
+            (choisissez une salle de concert ou une église, 1 à 4 s). Le fichier reste sur cet appareil.
+          </p>
+          <input
+            ref={roomInput}
+            type="file"
+            accept="audio/*,.wav"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void importRoom(file);
+            }}
+          />
+          {roomMessage && (
+            <p className={roomMessage.error ? "message error" : "muted"} role="status">
+              {roomMessage.text}
+            </p>
+          )}
+        </div>
         <div className="backup">
           <button
             className="ghost"
-            disabled={busy !== null || takes.length === 0}
+            disabled={busy !== null || (takes.length === 0 && !room)}
             title="Enregistrer une copie de vos notes (et de vos partitions importées), à garder en lieu sûr"
             onClick={() => {
               setBackupMessage(null);

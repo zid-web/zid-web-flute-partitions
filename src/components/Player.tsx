@@ -30,6 +30,7 @@ import { COLORS, ScoreController } from "../lib/score";
 import { applyNoteEdit, canEditNote, type NoteEdit } from "../lib/noteEdit";
 import { updateUserScoreXml } from "../lib/userScores";
 import { isMyFluteEnabled, isMyFluteOnly, listTakes } from "../lib/myFlute";
+import { loadRoomImpulse } from "../lib/roomImpulse";
 import { PianoSampler } from "../lib/piano";
 import { SampledFlute, type FlutePlayer } from "../lib/sampler";
 import { FluteSynth } from "../lib/synth";
@@ -443,8 +444,9 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
    */
   const ensureAudio = useCallback(async () => {
     const loadFlute = (ctx: AudioContext): Promise<FlutePlayer> =>
-      (isMyFluteEnabled() ? listTakes() : Promise.resolve([]))
-        .then((takes) => SampledFlute.load(ctx, import.meta.env.BASE_URL, takes, isMyFluteOnly()))
+      // AMÉLIORATION #1 — la salle importée (« Ma flûte » → Salle) accompagne les enregistrements.
+      Promise.all([isMyFluteEnabled() ? listTakes() : Promise.resolve([]), loadRoomImpulse()])
+        .then(([takes, room]) => SampledFlute.load(ctx, import.meta.env.BASE_URL, takes, isMyFluteOnly(), room?.data))
         .then((f) => {
           setMyFluteSound(f.usesMyFlute);
           return f as FlutePlayer;
