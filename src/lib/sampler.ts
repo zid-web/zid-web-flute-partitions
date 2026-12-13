@@ -107,6 +107,9 @@ export interface Layer {
  * (nuance écrite, sinon `<sound dynamics>` : ppp 34, pp 45, p 56, mp 67, mf 89, f 100, ff 122, fff 144)
  * : p = 59,7 (ou 56,9), mp = 73,7 (ou 68,1), mf = 86,4 (ou 90,4), f = 101,6 — aucune près d'un seuil.
  */
+// TODO (4 couches) : ces seuils ne valent que pour 3 prises p / mf / f, où mp rejoint mf. Avec une
+// 4ᵉ couche (pp / p / mf / f), il faudra les revoir : 66 / 94 ne conviendront plus (seuil pp / p à
+// placer entre pp 44,5 et p 59,7, mp à rattacher à p ou à mf).
 export const DYNAMIC_THRESHOLDS = { p: 66, mf: 94 };
 
 /** Nuance de la prise à jouer d'après la force de la note (0–1, mf ≈ 0,68). Un accent joue la prise forte. */

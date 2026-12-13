@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { melodyNotes } from "../accompaniment";
-import { dynamicDb, dynamicGain } from "../synth";
+import { dynamicDb, dynamicGain, limitedDb } from "../synth";
 import { decodeTake, encodeTake, missingNotes, TARGET_NOTES, upgradeTake } from "../myFlute";
 import { chooseSource, describeNote, dynamicFor, DYNAMIC_THRESHOLDS, loopPoints, pickLayer, pickSample, roundRobinKey, softClipCurve, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
@@ -112,10 +112,16 @@ describe("plusieurs nuances et prises par note", () => {
     for (let i = 1; i < c.length; i++) expect(c[i]).toBeGreaterThanOrEqual(c[i - 1]);
   });
 
-  it("volume : 0,3 dB par pas de vélocité autour de mf, plafonné à ±18 dB", () => {
+  it("volume : 0,35 dB par pas de vélocité autour de mf, plafonné à ±18 dB", () => {
     expect(dynamicDb(86 / 127)).toBeCloseTo(0, 6);
     expect(dynamicGain(86 / 127)).toBeCloseTo(1, 6);
-    expect(dynamicDb(0.8) - dynamicDb(0.47)).toBeCloseTo(12.6, 1); // f − p
+    expect(dynamicDb(0.8) - dynamicDb(0.47)).toBeCloseTo(14.7, 1); // f − p
+    // limiteur doux par note : p → f intact, ff et fff ramenés
+    const db = (v: number) => 20 * Math.log10(dynamicGain(v));
+    expect(db(0.8) - db(0.47)).toBeCloseTo(14.7, 1);
+    expect(db(1)).toBeLessThan(9);
+    expect(db(1)).toBeGreaterThan(db(0.9));
+    expect(limitedDb(-10)).toBe(-10);
     expect(dynamicDb(0)).toBe(-18);
     expect(dynamicDb(2)).toBe(18);
   });
