@@ -174,7 +174,7 @@ export interface NoteExpression {
   detune: number;
   /** Lente dérive de justesse : amplitudes (cents) et phases de deux ondulations. */
   drift: [number, number, number, number];
-  /** Volume relatif de la note (±1 dB environ). */
+  /** Volume relatif de la note (±0,5 dB). */
   level: number;
   /** Durée de l'attaque (secondes). */
   attack: number;
@@ -209,6 +209,10 @@ export interface NoteContext {
   clock?: number;
 }
 
+/** AMÉLIORATION #7 — variations de chaque note : justesse (± cents) et volume (± dB). */
+export const RANDOM_CENTS = 3;
+export const RANDOM_DB = 0.5;
+
 /** AMÉLIORATION #6 — durée du portamento d'une note liée (secondes). */
 export const PORTAMENTO = 0.025;
 
@@ -241,9 +245,10 @@ export function noteExpression(n: NoteContext, random: () => number = Math.rando
   const glide = n.slurredIn && interval !== 0 && Math.abs(interval) <= 12;
   const long = n.duration >= SHORT_NOTE;
   return {
-    detune: r(-3, 3),
+    // AMÉLIORATION #7 — randomisation légère : ±3 cents, ±0,5 dB à chaque note
+    detune: r(-RANDOM_CENTS, RANDOM_CENTS),
     drift: [r(1, 2.5), r(0, 2 * Math.PI), r(0.5, 1.5), r(0, 2 * Math.PI)],
-    level: Math.pow(10, r(-1, 1) / 20),
+    level: Math.pow(10, r(-RANDOM_DB, RANDOM_DB) / 20),
     attack: n.slurredIn ? r(0.025, 0.04) : r(0.01, 0.022),
     vibratoDelay: long ? Math.min(r(0.18, 0.36), n.duration * 0.4) : Infinity,
     vibratoRise: r(0.35, 0.6),

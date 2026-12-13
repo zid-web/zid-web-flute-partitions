@@ -104,7 +104,12 @@ describe("expression de chaque note", () => {
     const b = noteExpression({ midi: 72, duration: 1, slurredIn: false }, rand);
     expect(a.level).not.toBe(b.level);
     expect(a.vibratoDelay).not.toBe(b.vibratoDelay);
-    expect(Math.abs(20 * Math.log10(a.level))).toBeLessThanOrEqual(1);
+    // AMÉLIORATION #7 — ±3 cents, ±0,5 dB
+    for (let i = 0; i < 200; i++) {
+      const e = noteExpression({ midi: 72, duration: 1, slurredIn: false }, rand);
+      expect(Math.abs(20 * Math.log10(e.level))).toBeLessThanOrEqual(0.5 + 1e-9);
+      expect(Math.abs(e.detune)).toBeLessThanOrEqual(3);
+    }
   });
 
   it("notes longues : enflent puis se retirent un peu", () => {
