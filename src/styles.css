@@ -1944,3 +1944,37 @@ button.link {
 .transcribe-title input { flex: 1; min-width: 0; }
 .transcribe .import-progress { margin-top: 1rem; }
 .transcribe-credit { color: var(--muted); font-size: 0.78rem; text-align: center; margin-top: 1.5rem; }
+
+/* AMÉLIORATION #4 — grille des prises (nuances × prises) */
+.take-grid { margin-top: 0.4rem; font-size: 0.85rem; }
+.take-grid summary { cursor: pointer; color: var(--muted); }
+.take-grid table { border-collapse: collapse; width: 100%; margin-top: 0.3rem; }
+.take-grid th { text-align: left; padding: 0.2rem 0.4rem 0.2rem 0; width: 2rem; }
+.take-grid td { padding: 0.2rem; vertical-align: middle; }
+.take-grid td.done .slot-name { color: var(--good); font-weight: 600; }
+.take-grid .slot-name { display: block; font-size: 0.75rem; color: var(--muted); }
+.take-grid button { padding: 0.15rem 0.4rem; min-width: 0; }
+.take-grid .slot-live { margin-left: 0.3rem; font-weight: 700; color: var(--bad); }
+.take-grid .take-result { display: block; }
+/* AMÉLIORATION #1 — salle */
+.room { margin: 0.5rem 0; }
+.room p { margin: 0.25rem 0; }
+/* AMÉLIORATION #8 — diagnostic du son */
+.sound-diagnostic { margin: 0.4rem 0; font-size: 0.85rem; }
+.sound-diagnostic .diagnostic-body { margin-top: 0.3rem; padding: 0.4rem 0.6rem; border: 1px dashed var(--muted); border-radius: 6px; }
+.sound-diagnostic .diagnostic-missing { color: var(--bad); }
+.sound-diagnostic .diagnostic-log { margin: 0.3rem 0 0; padding-left: 0; list-style: none; font-family: ui-monospace, Menlo, monospace; font-size: 0.75rem; max-height: 14rem; overflow-y: auto; overflow-wrap: anywhere; }
+.sound-diagnostic .diagnostic-log li.warn { color: var(--bad); }
+
+/* AMÉLIORATION #2 — interrupteur « vibrato de synthèse » sur chaque carte de « Ma flûte » */
+.take-vibrato {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.take-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}

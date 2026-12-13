@@ -40,11 +40,42 @@ export interface ScheduledNote {
   gate?: number;
   /** Liée à la suivante (liaison d'expression) ; absent = déduit de l'enchaînement des notes. */
   slurred?: boolean;
+  /** AMÉLIORATION #6 — accent écrit : prise forte de « Ma flûte ». */
+  accent?: boolean;
 }
 
-/** Nuance → volume relatif (mf = 1). */
+/**
+ * Nuance → volume relatif (mf = 1). Courbe en décibels : 0,35 dB par pas de vélocité MIDI autour de
+ * mf (86), plafonnée à ±18 dB — p ≈ −9,2 dB, f ≈ +5,5 dB (≈ 14,7 dB de p à f), pp ≈ −14,5 dB,
+ * ff ≈ +9,9 dB, fff ≈ +14,4 dB.
+ * (Avant : 0,4 + 0,88 × vélocité, à peine 3 dB de p à f.)
+ */
+export const DYNAMIC_DB = { mfVelocity: 86, perStep: 0.35, max: 18 };
+
+export function dynamicDb(velocity = 0.68): number {
+  const db = (velocity * 127 - DYNAMIC_DB.mfVelocity) * DYNAMIC_DB.perStep;
+  return Math.max(-DYNAMIC_DB.max, Math.min(DYNAMIC_DB.max, db));
+}
+
+/**
+ * Limiteur doux PAR NOTE (pas sur la sortie : un limiteur global à gain automatique tasse la
+ * dynamique) : au-delà de +6 dB, le gain de la note monte 3 fois moins vite. p, mf et f ne sont pas
+ * touchés (écart p → f intact) ; ff ≈ +7,3 dB, fff ≈ +8,8 dB, sans saturer la sortie.
+ */
+// TODO (option B) : le limiteur 3:1 ne laisse que ~0,4 dB entre ff et fff. Si l'écart devient gênant
+// à l'oreille sur les prises de « Ma flûte », normaliser les prises à l'import (pic cible 0,5) et
+// relâcher ce limiteur : c'est la solution propre.
+// TODO (master) : relever le pic réel des prises f et ff de l'utilisateur quand elles existeront ; si
+// elles saturent plus que la flûte de référence (distance au micro), baisser le volume général de
+// 2 à 3 dB.
+export const NOTE_LIMIT = { kneeDb: 6, ratio: 3 };
+
+export function limitedDb(db: number): number {
+  return db <= NOTE_LIMIT.kneeDb ? db : NOTE_LIMIT.kneeDb + (db - NOTE_LIMIT.kneeDb) / NOTE_LIMIT.ratio;
+}
+
 export function dynamicGain(velocity = 0.68): number {
-  return 0.4 + 0.88 * velocity;
+  return Math.pow(10, limitedDb(dynamicDb(velocity)) / 20);
 }
 
 const cents = (f: number, c: number) => f * Math.pow(2, c / 1200);

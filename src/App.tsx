@@ -124,14 +124,15 @@ export function App() {
   }, []);
 
   const restoreBackup = useCallback(async (file: File): Promise<string> => {
-    const { scores, takes } = await restoreUserScores(await file.text());
+    const { scores, takes, room } = await restoreUserScores(await file.text());
     setUserScores(await listUserScores());
     void requestPersistentStorage();
     const parts = [
       ...(scores ? [`${scores} partition${scores > 1 ? "s" : ""}`] : []),
       ...(takes ? [`${takes} note${takes > 1 ? "s" : ""} de « Ma flûte »`] : []),
+      ...(room ? ["la salle"] : []),
     ];
-    return parts.length === 0 ? "Rien à restaurer dans cette sauvegarde." : `Restauré : ${parts.join(" et ")}.`;
+    return parts.length === 0 ? "Rien à restaurer dans cette sauvegarde." : `Restauré : ${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " et " : ""}${parts[parts.length - 1]}.`;
   }, []);
 
   if (error) return <p className="message">⚠️ {error}</p>;

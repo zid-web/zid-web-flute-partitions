@@ -5,14 +5,47 @@ import { freqToMidi } from "./notes";
  * « Ma flûte » : l'application apprend le son de VOTRE flûte. Vous jouez quelques notes tenues ;
  * chaque prise est vérifiée (justesse, durée, volume), nettoyée puis gardée sur l'appareil
  * (IndexedDB, jamais envoyée). « Écouter » rejoue ensuite les partitions avec ces notes,
- * transposées de quelques demi-tons au plus pour les notes non enregistrées.
+ * transposées de 2 demi-tons au plus ; au-delà, la flûte de référence joue la note.
  */
 
-/** Notes à enregistrer : une tous les 3 à 4 demi-tons, comme la flûte de référence (Do4 → La6). */
-export const TARGET_NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93] as const;
+/**
+ * Notes à enregistrer : une tous les 3 à 5 demi-tons, comme la flûte de référence (Do4 → Do7) ;
+ * à ±2 demi-tons, elles couvrent toute la tessiture (Si♭3 → Ré7).
+ */
+export const TARGET_NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96] as const;
 
-/** Une note de votre flûte est utilisée jusqu'à 3 demi-tons autour d'elle. */
-export const MY_FLUTE_REACH = 3;
+// AMÉLIORATION #3 — plafond de transposition.
+/** Une note de votre flûte est utilisée jusqu'à 2 demi-tons autour d'elle, pas plus. */
+export const MY_FLUTE_REACH = 2;
+
+/** Notes à enregistrer pour jouer une partition entièrement avec votre flûte. */
+export interface MissingNote {
+  /** Note à enregistrer (une de `TARGET_NOTES`), ou null si aucune ne couvre ces hauteurs. */
+  target: number | null;
+  /** Hauteurs de la partition qu'elle couvrirait. */
+  pitches: number[];
+}
+
+/**
+ * AMÉLIORATION #3 — rapport « notes manquantes » : hauteurs de la partition sans note de votre
+ * flûte à ±2 demi-tons, regroupées par note à enregistrer (la plus proche).
+ */
+export function missingNotes(pitches: Iterable<number>, recorded: readonly number[]): MissingNote[] {
+  const groups = new Map<number | null, Set<number>>();
+  for (const p of new Set(pitches)) {
+    if (recorded.some((r) => Math.abs(r - p) <= MY_FLUTE_REACH)) continue;
+    let target: number | null = null;
+    for (const t of TARGET_NOTES) {
+      if (Math.abs(t - p) <= MY_FLUTE_REACH && (target === null || Math.abs(t - p) < Math.abs(target - p))) target = t;
+    }
+    const set = groups.get(target) ?? new Set<number>();
+    set.add(p);
+    groups.set(target, set);
+  }
+  return [...groups]
+    .map(([target, set]) => ({ target, pitches: [...set].sort((a, b) => a - b) }))
+    .sort((a, b) => (a.target ?? 999) - (b.target ?? 999));
+}
 
 export const TAKE_SECONDS = 5;
 const MAX_KEEP_SECONDS = 6;
@@ -111,8 +144,17 @@ export function analyseTake(data: Float32Array, sampleRate: number, targetMidi: 
 
 // --- Stockage sur l'appareil ------------------------------------------------
 
+// AMÉLIORATION #4 — plusieurs prises par note : 3 nuances × 2 prises.
+export type Dynamic = "p" | "mf" | "f";
+export const DYNAMICS: readonly Dynamic[] = ["p", "mf", "f"];
+export const TAKES_PER_DYNAMIC = 2;
+
 export interface StoredTake {
   midi: number;
+  /** AMÉLIORATION #4 — nuance de la prise ; absente (anciennes prises) = mf. */
+  dynamic?: Dynamic;
+  /** AMÉLIORATION #4 — numéro de prise (1 ou 2) ; absent = 1. */
+  slot?: number;
   sampleRate: number;
   pcm: Float32Array;
   /** Écart de justesse mesuré : corrigé à la lecture. */
@@ -120,13 +162,37 @@ export interface StoredTake {
   recordedAt: number;
 }
 
+export const takeDynamic = (t: StoredTake): Dynamic => t.dynamic ?? "mf";
+export const takeSlot = (t: StoredTake): number => t.slot ?? 1;
+/** Identifiant d'une case de la grille (note × nuance × prise). */
+export const takeId = (midi: number, dynamic: Dynamic = "mf", slot = 1): string => `${midi}-${dynamic}-${slot}`;
+
 const DB_NAME = "flute-ma-flute";
-const STORE = "takes";
+/** Version 1 : une prise par note (clé = hauteur). Version 2 : une prise par case (clé = id). */
+const OLD_STORE = "takes";
+const STORE = "prises";
+
+/** AMÉLIORATION #4 — une prise de l'ancien stockage devient « mf, prise 1 ». */
+export function upgradeTake(old: StoredTake): StoredTake & { id: string } {
+  const take = { ...old, dynamic: takeDynamic(old), slot: takeSlot(old) };
+  return { ...take, id: takeId(take.midi, take.dynamic, take.slot) };
+}
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "midi" });
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = (e) => {
+      const db = req.result;
+      const store = db.createObjectStore(STORE, { keyPath: "id" });
+      // AMÉLIORATION #4 — reprise des prises enregistrées avant (version 1), dans la même transaction
+      if (e.oldVersion >= 1 && db.objectStoreNames.contains(OLD_STORE)) {
+        const old = req.transaction!.objectStore(OLD_STORE).getAll();
+        old.onsuccess = () => {
+          for (const take of old.result as StoredTake[]) store.put(upgradeTake(take));
+          db.deleteObjectStore(OLD_STORE);
+        };
+      }
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error("Stockage local indisponible."));
   });
@@ -147,18 +213,20 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
 
 export async function listTakes(): Promise<StoredTake[]> {
   try {
-    return (await run<StoredTake[]>("readonly", (s) => s.getAll())).sort((a, b) => a.midi - b.midi);
+    return (await run<StoredTake[]>("readonly", (s) => s.getAll()))
+      .map((t) => ({ ...t, dynamic: takeDynamic(t), slot: takeSlot(t) }))
+      .sort((a, b) => a.midi - b.midi || DYNAMICS.indexOf(takeDynamic(a)) - DYNAMICS.indexOf(takeDynamic(b)) || takeSlot(a) - takeSlot(b));
   } catch {
     return [];
   }
 }
 
 export async function saveTake(take: StoredTake): Promise<void> {
-  await run("readwrite", (s) => s.put(take));
+  await run("readwrite", (s) => s.put(upgradeTake(take)));
 }
 
-export async function deleteTake(midi: number): Promise<void> {
-  await run("readwrite", (s) => s.delete(midi));
+export async function deleteTake(midi: number, dynamic: Dynamic = "mf", slot = 1): Promise<void> {
+  await run("readwrite", (s) => s.delete(takeId(midi, dynamic, slot)));
 }
 
 // --- Sauvegarde (fichier gardé par l'utilisateur, jamais envoyé) -----------------
@@ -166,6 +234,9 @@ export async function deleteTake(midi: number): Promise<void> {
 /** Une note de « Ma flûte » dans un fichier de sauvegarde : son en 16 bits, encodé en base64. */
 export interface BackupTake {
   midi: number;
+  /** AMÉLIORATION #4 — depuis la sauvegarde v3 ; absents = mf, prise 1. */
+  dynamic?: Dynamic;
+  slot?: number;
   sampleRate: number;
   cents: number;
   recordedAt: number;
@@ -179,7 +250,7 @@ export function encodeTake(take: StoredTake): BackupTake {
   const bytes = new Uint8Array(ints.buffer);
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { midi: take.midi, sampleRate: take.sampleRate, cents: take.cents, recordedAt: take.recordedAt, pcm16: btoa(bin) };
+  return { midi: take.midi, dynamic: takeDynamic(take), slot: takeSlot(take), sampleRate: take.sampleRate, cents: take.cents, recordedAt: take.recordedAt, pcm16: btoa(bin) };
 }
 
 /** Relit une note sauvegardée ; null si elle est abîmée ou n'est pas une note à enregistrer. */
@@ -189,7 +260,9 @@ export function decodeTake(t: unknown): StoredTake | null {
     !b ||
     !(TARGET_NOTES as readonly number[]).includes(Number(b.midi)) ||
     !(Number(b.sampleRate) >= 8000 && Number(b.sampleRate) <= 192000) ||
-    typeof b.pcm16 !== "string"
+    typeof b.pcm16 !== "string" ||
+    (b.dynamic !== undefined && !DYNAMICS.includes(b.dynamic)) ||
+    (b.slot !== undefined && !(Number.isInteger(b.slot) && b.slot >= 1 && b.slot <= TAKES_PER_DYNAMIC))
   ) {
     return null;
   }
@@ -207,6 +280,8 @@ export function decodeTake(t: unknown): StoredTake | null {
   for (let i = 0; i < ints.length; i++) pcm[i] = ints[i] / 32767;
   return {
     midi: Number(b.midi),
+    dynamic: b.dynamic ?? "mf",
+    slot: b.slot ?? 1,
     sampleRate: Number(b.sampleRate),
     pcm,
     cents: Number.isFinite(Number(b.cents)) ? Number(b.cents) : 0,
@@ -234,26 +309,36 @@ export function setMyFluteEnabled(on: boolean): void {
   }
 }
 
-const ONLY_PREF = "flute-partitions:ma-flute-seule";
+// --- Vibrato de synthèse : réglage par note (AMÉLIORATION #2) ---------------------
+
+const NO_VIBRATO_PREF = "flute-partitions:vibrato-synthese-non";
 
 /**
- * Uniquement ma flûte (par défaut) : toutes les notes sont jouées avec vos enregistrements, depuis
- * la note enregistrée la plus proche, même lointaine ; la flûte de référence ne sert plus.
+ * Notes de « Ma flûte » jouées SANS vibrato de synthèse (par défaut : avec). Réglage manuel sur
+ * chaque carte de note ; gardé sur l'appareil et dans la sauvegarde.
  */
-export function isMyFluteOnly(): boolean {
+export function synthVibratoOff(): number[] {
   try {
-    return localStorage.getItem(ONLY_PREF) !== "non";
+    const v = JSON.parse(localStorage.getItem(NO_VIBRATO_PREF) ?? "[]") as unknown;
+    return Array.isArray(v) ? v.filter((m): m is number => Number.isInteger(m)) : [];
   } catch {
-    return true;
+    return [];
   }
 }
 
-export function setMyFluteOnly(on: boolean): void {
+export function setSynthVibratoOff(notes: number[]): void {
   try {
-    localStorage.setItem(ONLY_PREF, on ? "oui" : "non");
+    localStorage.setItem(NO_VIBRATO_PREF, JSON.stringify([...new Set(notes)].sort((a, b) => a - b)));
   } catch {
     // préférence non mémorisée
   }
+}
+
+export function setSynthVibrato(midi: number, on: boolean): void {
+  const off = new Set(synthVibratoOff());
+  if (on) off.delete(midi);
+  else off.add(midi);
+  setSynthVibratoOff([...off]);
 }
 
 // --- Enregistrement au micro --------------------------------------------------
