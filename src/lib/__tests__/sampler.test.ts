@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { melodyNotes } from "../accompaniment";
 import { dynamicDb, dynamicGain, limitedDb } from "../synth";
 import { decodeTake, encodeTake, missingNotes, TARGET_NOTES, upgradeTake } from "../myFlute";
-import { chooseSource, describeNote, dynamicFor, DYNAMIC_THRESHOLDS, loopPoints, pickLayer, pickSample, roundRobinKey, softClipCurve, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
+import { chooseSource, describeNote, dynamicFor, DYNAMIC_THRESHOLDS, loopPoints, pickLayer, pickSample, roundRobinKey, softClipCurve, takePeak, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
 const NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96];
 
@@ -213,6 +213,14 @@ describe("boucle du son tenu", () => {
 
 // AMÉLIORATION #8 — mode diagnostic
 describe("diagnostic du son", () => {
+  it("affiche le pic de la prise de « Ma flûte », ⚠️ au-delà de 0,85", () => {
+    const base = { at: 0, now: 0, midi: 69, mine: true, sample: 69, ratio: 1, velocity: 86, duration: 1, loop: false, synthVibrato: false, missing: false };
+    expect(describeNote({ ...base, peak: takePeak([0.1, -0.62, 0.3]) })).toContain("· pic 0,62");
+    expect(describeNote({ ...base, peak: 0.62 })).not.toContain("⚠️");
+    expect(describeNote({ ...base, peak: 0.91 })).toContain("· pic 0,91 ⚠️");
+    expect(describeNote({ ...base, mine: false })).not.toContain("pic");
+  });
+
   it("décrit l'enregistrement utilisé, la transposition, la vélocité, la durée et la boucle", () => {
     const text = describeNote({
       at: 0, now: 0, midi: 71, mine: true, sample: 69, dynamic: "p", slot: 2, ratio: Math.pow(2, 2 / 12),
