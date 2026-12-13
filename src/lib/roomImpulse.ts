@@ -6,8 +6,11 @@
  * Sans fichier, la flûte utilise une salle calculée par l'application (secours algorithmique).
  */
 
-/** Recherche de réponses de salle sous licence CC0 (domaine public) sur Freesound. */
-export const CC0_IMPULSE_LINK = 'https://freesound.org/search/?q=impulse+response+hall&f=license:%22Creative+Commons+0%22';
+/**
+ * Bibliothèque OpenAIR (université d'York) : réponses de vraies salles, sous licences Creative Commons,
+ * le plus souvent CC BY (attribution : citer l'auteur). La licence est indiquée sur la page de chaque salle.
+ */
+export const OPENAIR_LINK = "https://www.openairlib.net/";
 
 /** Part de son réverbéré dans la sortie (25 % wet / 75 % dry). */
 export const REVERB_WET = 0.25;

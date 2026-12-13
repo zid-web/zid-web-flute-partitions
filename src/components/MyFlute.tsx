@@ -21,7 +21,7 @@ import {
 } from "../lib/myFlute";
 import { midiToName } from "../lib/notes";
 import {
-  CC0_IMPULSE_LINK,
+  OPENAIR_LINK,
   deleteRoomImpulse,
   loadRoomImpulse,
   MAX_ROOM_BYTES,
@@ -213,11 +213,17 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
           </p>
           <p className="muted">
             Une « réponse impulsionnelle » enregistrée dans une vraie salle donne une réverbération naturelle. Vous en
-            trouverez en domaine public (CC0) sur{" "}
-            <a href={CC0_IMPULSE_LINK} target="_blank" rel="noreferrer">
-              Freesound
+            trouverez sur{" "}
+            <a href={OPENAIR_LINK} target="_blank" rel="noreferrer">
+              OpenAIR
             </a>{" "}
-            (choisissez une salle de concert ou une église, 1 à 4 s). Le fichier reste sur cet appareil.
+            (openairlib.net : choisissez une salle de concert ou une église, fichier .wav de 1 à 4 s). Le fichier reste
+            sur cet appareil.
+          </p>
+          <p className="muted room-license">
+            Licence : les salles d'OpenAIR sont sous licence Creative Commons, le plus souvent <strong>CC BY</strong>{" "}
+            (attribution) — vérifiez la licence indiquée sur la page de la salle et citez son auteur si vous partagez un
+            enregistrement fait avec elle.
           </p>
           <input
             ref={roomInput}
