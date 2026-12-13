@@ -44,9 +44,20 @@ export interface ScheduledNote {
   accent?: boolean;
 }
 
-/** Nuance → volume relatif (mf = 1). */
+/**
+ * Nuance → volume relatif (mf = 1). Courbe en décibels : 0,3 dB par pas de vélocité MIDI autour de
+ * mf (86), plafonnée à ±18 dB — p ≈ −8 dB, f ≈ +5 dB (≈ 13 dB de p à f), pp ≈ −12,5 dB, ff ≈ +8,5 dB.
+ * (Avant : 0,4 + 0,88 × vélocité, à peine 3 dB de p à f.)
+ */
+export const DYNAMIC_DB = { mfVelocity: 86, perStep: 0.3, max: 18 };
+
+export function dynamicDb(velocity = 0.68): number {
+  const db = (velocity * 127 - DYNAMIC_DB.mfVelocity) * DYNAMIC_DB.perStep;
+  return Math.max(-DYNAMIC_DB.max, Math.min(DYNAMIC_DB.max, db));
+}
+
 export function dynamicGain(velocity = 0.68): number {
-  return 0.4 + 0.88 * velocity;
+  return Math.pow(10, dynamicDb(velocity) / 20);
 }
 
 const cents = (f: number, c: number) => f * Math.pow(2, c / 1200);

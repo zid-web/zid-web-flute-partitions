@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { melodyNotes } from "../accompaniment";
+import { dynamicDb, dynamicGain } from "../synth";
 import { decodeTake, encodeTake, missingNotes, TARGET_NOTES, upgradeTake } from "../myFlute";
-import { chooseSource, describeNote, dynamicFor, loopPoints, pickLayer, pickSample, roundRobinKey, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
+import { chooseSource, describeNote, dynamicFor, DYNAMIC_THRESHOLDS, loopPoints, pickLayer, pickSample, roundRobinKey, softClipCurve, sampleGain, sustainEnd, transposeCutoff } from "../sampler";
 
 const NOTES = [60, 64, 69, 72, 76, 81, 84, 88, 93, 96];
 
@@ -76,7 +79,48 @@ describe("rapport « notes manquantes »", () => {
 
 // AMÉLIORATION #4 — nuances et prises
 describe("plusieurs nuances et prises par note", () => {
-  it("nuance d'après la force (MIDI < 60 → p, < 100 → mf, sinon f) ; accent → f", () => {
+  it("partition d'Audiveris : chaque nuance écrite tombe loin des seuils, dans la bonne prise", () => {
+    // Audiveris écrit la nuance ET <sound dynamics> (valeurs relevées dans son code : DynamicsInter)
+    const audiveris: [string, number, string][] = [
+      ["ppp", 34, "p"], ["pp", 45, "p"], ["p", 56, "p"], ["mp", 67, "mf"], ["mf", 89, "mf"],
+      ["f", 100, "f"], ["ff", 122, "f"], ["fff", 144, "f"],
+    ];
+    const measure = (mark: string, sound: number, n: number, withMark: boolean) => `<measure number="${n}">
+      ${n === 1 ? "<attributes><divisions>1</divisions></attributes>" : ""}
+      <direction><direction-type>${withMark ? `<dynamics><${mark}/></dynamics>` : "<words>.</words>"}</direction-type><sound dynamics="${sound}"/></direction>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure>`;
+    for (const withMark of [true, false]) {
+      const xml = `<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>Flûte</part-name></score-part></part-list>
+        <part id="P1">${audiveris.map(([m, s], i) => measure(m, s, i + 1, withMark)).join("")}</part></score-partwise>`;
+      const notes = melodyNotes(xml);
+      expect(notes.map((n) => dynamicFor(n.velocity))).toEqual(audiveris.map(([, , d]) => d));
+      for (const n of notes) {
+        const v = n.velocity * 127;
+        expect(Math.abs(v - DYNAMIC_THRESHOLDS.p)).toBeGreaterThan(2);
+        expect(Math.abs(v - DYNAMIC_THRESHOLDS.mf)).toBeGreaterThan(2);
+      }
+    }
+  });
+
+  it("écrêtage doux en sortie : inchangé jusqu'à 0,8, jamais au-delà de 1", () => {
+    const c = softClipCurve();
+    const at = (x: number) => c[Math.round(((x + 1) / 2) * (c.length - 1))];
+    expect(at(0.5)).toBeCloseTo(0.5, 3);
+    expect(at(-0.8)).toBeCloseTo(-0.8, 3);
+    expect(at(1)).toBeLessThan(1);
+    expect(at(1)).toBeGreaterThan(0.9);
+    for (let i = 1; i < c.length; i++) expect(c[i]).toBeGreaterThanOrEqual(c[i - 1]);
+  });
+
+  it("volume : 0,3 dB par pas de vélocité autour de mf, plafonné à ±18 dB", () => {
+    expect(dynamicDb(86 / 127)).toBeCloseTo(0, 6);
+    expect(dynamicGain(86 / 127)).toBeCloseTo(1, 6);
+    expect(dynamicDb(0.8) - dynamicDb(0.47)).toBeCloseTo(12.6, 1); // f − p
+    expect(dynamicDb(0)).toBe(-18);
+    expect(dynamicDb(2)).toBe(18);
+  });
+
+  it("nuance d'après la force (MIDI < 66 → p, < 94 → mf, sinon f) ; accent → f", () => {
     expect(dynamicFor(0.4)).toBe("p"); // ≈ 51
     expect(dynamicFor(0.68)).toBe("mf"); // ≈ 86
     expect(dynamicFor(0.85)).toBe("f"); // ≈ 108

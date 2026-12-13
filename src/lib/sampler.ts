@@ -102,13 +102,18 @@ export interface Layer {
 }
 
 /**
- * Nuance de la prise à jouer d'après la force de la note (0–1, mf ≈ 0,68 ; en MIDI : < 60 → p,
- * < 100 → mf, sinon f). Un accent joue la prise forte.
+ * Seuils (vélocité MIDI) entre les prises p / mf / f, placés au milieu entre les nuances écrites :
+ * pp, p → p ; mp, mf → mf ; f, ff, fff → f. Vélocités produites pour une partition d'Audiveris
+ * (nuance écrite, sinon `<sound dynamics>` : ppp 34, pp 45, p 56, mp 67, mf 89, f 100, ff 122, fff 144)
+ * : p = 59,7 (ou 56,9), mp = 73,7 (ou 68,1), mf = 86,4 (ou 90,4), f = 101,6 — aucune près d'un seuil.
  */
+export const DYNAMIC_THRESHOLDS = { p: 66, mf: 94 };
+
+/** Nuance de la prise à jouer d'après la force de la note (0–1, mf ≈ 0,68). Un accent joue la prise forte. */
 export function dynamicFor(velocity = 0.68, accent = false): Dynamic {
   if (accent) return "f";
   const midiVelocity = velocity * 127;
-  return midiVelocity < 60 ? "p" : midiVelocity < 100 ? "mf" : "f";
+  return midiVelocity < DYNAMIC_THRESHOLDS.p ? "p" : midiVelocity < DYNAMIC_THRESHOLDS.mf ? "mf" : "f";
 }
 
 /** Nuances de repli, de la plus proche à la plus lointaine. */
@@ -189,6 +194,21 @@ export function describeNote(d: NoteDiagnostic): string {
     d.synthVibrato ? "vibrato de synthèse (superposé)" : d.mine ? "vibrato naturel (tel quel)" : "vibrato enregistré (retardé)",
     ...(d.missing ? ["⚠️ pas de note de Ma flûte à ±2 demi-tons"] : []),
   ].join(" · ");
+}
+
+/**
+ * Courbe d'écrêtage doux : identique jusqu'à `knee`, puis arrondie (tanh) vers 1 sans jamais le
+ * dépasser. Sert de limiteur en sortie.
+ */
+export function softClipCurve(knee = 0.8, points = 2049): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(points);
+  for (let i = 0; i < points; i++) {
+    const x = (i / (points - 1)) * 2 - 1;
+    const a = Math.abs(x);
+    const y = a <= knee ? a : knee + (1 - knee) * Math.tanh((a - knee) / (1 - knee));
+    curve[i] = Math.sign(x) * y;
+  }
+  return curve;
 }
 
 /** Volume selon le registre : la flûte est douce dans le grave et plus brillante dans l'aigu. */
@@ -302,7 +322,12 @@ export class SampledFlute implements FlutePlayer {
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -12;
     compressor.ratio.value = 2.5;
-    compressor.connect(ctx.destination);
+    // Avec ±18 dB de nuances, un fff ne doit jamais saturer : écrêtage doux des seules crêtes
+    // (au-delà de 0,8), sans gain automatique qui tasserait l'écart p / f.
+    const limiter = ctx.createWaveShaper();
+    limiter.curve = softClipCurve();
+    limiter.oversample = "4x";
+    compressor.connect(limiter).connect(ctx.destination);
     // Son rond et charnu : bas-médium renforcé, aigus durs adoucis, haut du spectre coupé.
     const body = ctx.createBiquadFilter();
     body.type = "lowshelf";
