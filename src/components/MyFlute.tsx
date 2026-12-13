@@ -304,6 +304,10 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
               </div>
               <Fingering midi={midi} />
               {mine && busy.phase === "countdown" && <p className="take-live">Préparez-vous… {busy.count}</p>}
+              {/* AMÉLIORATION #2 — consigne d'enregistrement quand le vibrato de synthèse est activé */}
+              {mine && !vibratoOff.has(midi) && (
+                <p className="take-hint">Jouez droit si le vibrato de synthèse est activé (il l'est pour cette note).</p>
+              )}
               {mine && busy.phase === "recording" && (
                 <div className="take-live" aria-live="polite">
                   🔴 Jouez le {midiToName(midi)}
@@ -340,7 +344,12 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
                       setVibratoOff(new Set(synthVibratoOff()));
                     }}
                   />{" "}
-                  Vibrato de synthèse : {vibratoOff.has(midi) ? "non (vibrato de l'enregistrement)" : "oui"}
+                  Vibrato de synthèse
+                  <span className="muted">
+                    {vibratoOff.has(midi)
+                      ? " — non : votre vibrato naturel est joué tel quel."
+                      : " — oui : vibrato de synthèse superposé ; pour un rendu optimal, enregistrez la note droite."}
+                  </span>
                 </label>
               )}
               {/* AMÉLIORATION #4 — grille des prises : 3 nuances × 2 prises, à remplir peu à peu */}

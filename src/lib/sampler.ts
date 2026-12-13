@@ -2,7 +2,7 @@ import type { PianoNote } from "./accompaniment";
 import { midiToFreq, midiToName } from "./notes";
 import { type Dynamic, MY_FLUTE_REACH, type StoredTake, takeDynamic, takeSlot } from "./myFlute";
 import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
-import { type Contour, levelAt, noteExpression, releaseFor, segmentCurves, vibratoContour } from "./fluteExpression";
+import { type Contour, levelAt, type VibratoMode, noteExpression, releaseFor, segmentCurves, vibratoContour } from "./fluteExpression";
 import { dynamicGain, type ScheduledNote } from "./synth";
 
 /**
@@ -186,7 +186,7 @@ export function describeNote(d: NoteDiagnostic): string {
     `vélocité ${Math.round(d.velocity)}`,
     `${d.duration.toFixed(2)} s`,
     `boucle ${d.loop ? "oui" : "non"}`,
-    d.synthVibrato ? "vibrato de synthèse (réglage)" : "vibrato enregistré",
+    d.synthVibrato ? "vibrato de synthèse (superposé)" : d.mine ? "vibrato naturel (tel quel)" : "vibrato enregistré (retardé)",
     ...(d.missing ? ["⚠️ pas de note de Ma flûte à ±2 demi-tons"] : []),
   ].join(" · ");
 }
@@ -493,6 +493,7 @@ export class SampledFlute implements FlutePlayer {
     const held = this.ends.get(buffer) ?? buffer.duration;
     const contour = this.contour(buffer);
     const synthetic = this.straight.has(buffer); // AMÉLIORATION #2
+    const vibratoMode: VibratoMode = synthetic ? "synthetic" : this.myBuffers.has(buffer) ? "natural" : "delayed";
     const c = this.ctx;
 
     // Enveloppe : attaque, enflement des notes longues, extinction.
@@ -551,7 +552,7 @@ export class SampledFlute implements FlutePlayer {
       const stopAt = Math.min(segEnd, end + tail);
       // Vibrato retardé, micro-désaccords et portamento sur la hauteur ; vibrato de volume effacé
       // au début de la note.
-      const curves = segmentCurves(ex, contour, start - t, stopAt - start, offset, rate, 0.01, synthetic);
+      const curves = segmentCurves(ex, contour, start - t, stopAt - start, offset, rate, 0.01, vibratoMode);
       const steady = c.createGain();
       steady.gain.setValueCurveAtTime(curves.gain, start, stopAt - start);
       if (src.detune) src.detune.setValueCurveAtTime(curves.detune, start, stopAt - start);

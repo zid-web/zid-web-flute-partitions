@@ -175,19 +175,22 @@ describe("vibrato de synthèse (réglage par note)", () => {
 
   it("courbes : vibrato de synthèse à la place du vibrato enregistré", () => {
     const e = { ...noteExpression({ midi: 72, duration: 2, slurredIn: false }, seededRandom(9)), detune: 0, drift: [0, 0, 0, 0] as [number, number, number, number] };
-    const { detune } = segmentCurves(e, undefined, 0, 2, 0, 1, 0.01, true);
+    const { detune } = segmentCurves(e, undefined, 0, 2, 0, 1, 0.01, "synthetic");
     expect(detune[100]).toBeCloseTo(synthVibrato(e, 1), 4);
   });
 
-  it("vibrato de synthèse choisi : le vibrato enregistré est effacé en entier (jamais les deux)", () => {
+  it("« Ma flûte » : enregistrement joué tel quel, vibrato de synthèse superposé (case oui) ou non (case non)", () => {
     const contour = vibratoContour(vibratoTone(), 44100, 69);
     const e = { ...noteExpression({ midi: 69, duration: 2.5, slurredIn: false }, seededRandom(3)), detune: 0, drift: [0, 0, 0, 0] as [number, number, number, number] };
-    const { detune, gain } = segmentCurves(e, contour, 0, 2.5, 0.5, 1, 0.01, true);
-    const late = Math.round((e.vibratoDelay + e.vibratoRise + 0.2) * 100); // vibrato enregistré normalement rendu ici
-    const t = late * 0.01;
-    const v = contourAt(contour, 0.5 + t);
-    expect(detune[late]).toBeCloseTo(synthVibrato(e, t) - v.cents, 4);
-    expect(gain[late]).toBeCloseTo(v.gain, 4);
+    const syn = segmentCurves(e, contour, 0, 2.5, 0.5, 1, 0.01, "synthetic");
+    const nat = segmentCurves(e, contour, 0, 2.5, 0.5, 1, 0.01, "natural");
+    for (const i of [5, 40, 150]) {
+      const t = i * 0.01;
+      expect(syn.detune[i]).toBeCloseTo(pitchOffset(e, t) + synthVibrato(e, t), 4); // aucune correction du vibrato enregistré
+      expect(nat.detune[i]).toBeCloseTo(pitchOffset(e, t), 4);
+      expect(syn.gain[i]).toBe(1);
+      expect(nat.gain[i]).toBe(1);
+    }
   });
 });
 

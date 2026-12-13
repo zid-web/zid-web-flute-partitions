@@ -291,6 +291,18 @@ export function levelAt(e: NoteExpression, t: number, duration: number): number 
 }
 
 /**
+ * Traitement du vibrato d'un enregistrement :
+ * - « delayed » (flûte de référence) : vibrato enregistré atténué au début de la note puis rendu peu à
+ *   peu (correction de hauteur et de volume d'après le contour mesuré) ;
+ * - « synthetic » (« Ma flûte », case oui) : vibrato de synthèse SUPERPOSÉ à l'enregistrement, laissé
+ *   tel quel — d'où le conseil d'enregistrer la note droite ;
+ * - « natural » (« Ma flûte », case non) : vibrato naturel de l'enregistrement joué tel quel.
+ * On ne prétend pas effacer un vibrato enregistré : la correction ne porte que sur la hauteur et le
+ * volume mesurés, pas sur le timbre.
+ */
+export type VibratoMode = "delayed" | "synthetic" | "natural";
+
+/**
  * Courbes d'un morceau d'enregistrement joué de `from` à `from + length` (secondes dans la note),
  * lu à partir de `offset` (secondes de l'enregistrement) à la vitesse `rate` : hauteur (cents, pour
  * `detune`) et volume, une valeur tous les `step` s.
@@ -303,20 +315,19 @@ export function segmentCurves(
   offset: number,
   rate: number,
   step = 0.01,
-  synthetic = false,
+  mode: VibratoMode = "delayed",
 ): { detune: Float32Array; gain: Float32Array } {
   const n = Math.max(2, Math.ceil(length / step) + 1);
   const detune = new Float32Array(n);
   const gain = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const t = from + (i * length) / (n - 1);
-    const w = flatten(e, t);
-    const v = contour ? contourAt(contour, offset + (t - from) * rate) : { cents: 0, gain: 1 };
-    // AMÉLIORATION #2 — vibrato de synthèse choisi pour cette note : il REMPLACE le vibrato
-    // enregistré (effacé en entier), jamais les deux à la fois.
-    const erase = synthetic ? 1 : w;
-    detune[i] = pitchOffset(e, t) + (synthetic ? synthVibrato(e, t) : 0) - erase * v.cents;
-    gain[i] = 1 + erase * (v.gain - 1);
+    // AMÉLIORATION #2 — « Ma flûte » : enregistrement joué tel quel, plus le vibrato de synthèse
+    // si la case est cochée ; flûte de référence : vibrato retardé.
+    const w = mode === "delayed" ? flatten(e, t) : 0;
+    const v = contour && w > 0 ? contourAt(contour, offset + (t - from) * rate) : { cents: 0, gain: 1 };
+    detune[i] = pitchOffset(e, t) + (mode === "synthetic" ? synthVibrato(e, t) : 0) - w * v.cents;
+    gain[i] = 1 + w * (v.gain - 1);
   }
   return { detune, gain };
 }

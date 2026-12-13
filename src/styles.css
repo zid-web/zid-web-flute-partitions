@@ -1972,3 +1972,9 @@ button.link {
   margin-top: 0.4rem;
   font-size: 0.9rem;
 }
+
+.take-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
