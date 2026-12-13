@@ -1,5 +1,5 @@
 import { syncedAccompanimentXml, syncedCatalog, syncedScoreXml } from "./contentSync";
-import { foldToFluteRange } from "./fluteRange";
+import { foldToFluteRange, trebleClefOnly } from "./fluteRange";
 import { getUserScoreAccompaniment, getUserScoreXml } from "./userScores";
 
 /** Une entrée du catalogue généré par le skill `imslp-flute-curator`. */
@@ -63,7 +63,9 @@ export async function loadScoreXml(entry: CatalogEntry): Promise<string> {
 export function withPlayableOctaves(xml: string): string {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   const part = doc.documentElement.querySelector(":scope > part");
-  if (!part || doc.getElementsByTagName("parsererror").length || foldToFluteRange(part) === 0) return xml;
+  if (!part || doc.getElementsByTagName("parsererror").length) return xml;
+  // clé de fa lue à la place de la clé de sol (partitions importées avant cette correction)
+  if (trebleClefOnly(part) + foldToFluteRange(part) === 0) return xml;
   return new XMLSerializer().serializeToString(doc);
 }
 

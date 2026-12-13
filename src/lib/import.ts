@@ -11,7 +11,8 @@ import {
   type Partner,
   type ScoreKind,
 } from "./accompaniment";
-import { foldToFluteRange } from "./fluteRange";
+import { foldToFluteRange, trebleClefOnly } from "./fluteRange";
+import { fromAudiveris, repairOmrKeys } from "./omrKeys";
 import { leadingNumber, movementFromName } from "./movements";
 import { copyTempoMarks, hasTempoMarks, partTempoMap } from "./tempo";
 import { copySwingMarks, hasSwingMarks, swingMap, type Swing } from "./swing";
@@ -295,6 +296,8 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
   }
   const movement = movementInfo(doc, fileName);
   let folded = 0;
+  let reclefed = 0;
+  let rekeyed = 0;
   const firstPart = doc.documentElement.querySelector(":scope > part");
   const tempos = firstPart ? partTempoMap(firstPart) : [];
   const swings = swingMap(Array.from(doc.documentElement.querySelectorAll(":scope > part")));
@@ -311,9 +314,16 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
     const keptId = flute?.getAttribute("id") ?? "";
     // Deux flûtes sur la même portée : la voix du haut pour l'élève, l'autre jouée par l'application.
     const secondVoice = splitFluteVoices(doc);
+    // Armures oubliées par Audiveris sur certains systèmes, puis clé de fa lue à la place de la
+    // clé de sol : vraies hauteurs.
+    if (flute && fromAudiveris(doc)) rekeyed = repairOmrKeys(flute);
+    if (flute) reclefed = trebleClefOnly(flute);
     // Notes impossibles à la flûte (souvent une erreur de reconnaissance) : ramenées à l'octave jouable.
     if (flute) folded = foldToFluteRange(flute);
-    if (secondVoice) foldToFluteRange(secondVoice);
+    if (secondVoice) {
+      trebleClefOnly(secondVoice);
+      foldToFluteRange(secondVoice);
+    }
     // Gardés pour être joués par l'application : le piano, et la 2ᵉ flûte d'un duo
     // (l'élève joue la 1ʳᵉ flûte, la première partie nommée flûte).
     const otherPianos = pianos.filter((id) => id !== keptId);
@@ -329,7 +339,9 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
       if (secondVoice) appendFlute2(acc, secondVoice);
       // la 2ᵉ flûte aussi, jouée par l'application avec un vrai son de flûte
       for (const part of Array.from(acc.documentElement.querySelectorAll(":scope > part"))) {
-        if (!otherPianos.includes(part.getAttribute("id") ?? "")) foldToFluteRange(part);
+        if (otherPianos.includes(part.getAttribute("id") ?? "")) continue;
+        trebleClefOnly(part);
+        foldToFluteRange(part);
       }
       accompaniment = new XMLSerializer().serializeToString(acc);
     }
@@ -357,6 +369,16 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
   const title = movement.title ?? (a.title === "Sans titre" ? fallbackTitle : a.title);
   const warnings = kind === "piano" ? [] : scoreWarnings(a);
   if (fromOmr) warnings.unshift("partition reconnue automatiquement : des notes ou des rythmes peuvent être faux, relisez-la");
+  if (rekeyed > 0) {
+    warnings.push(
+      `armure oubliée sur certaines lignes : ${rekeyed} note${rekeyed > 1 ? "s" : ""} corrigée${rekeyed > 1 ? "s" : ""} d'après l'armure du morceau`,
+    );
+  }
+  if (reclefed > 0) {
+    warnings.push(
+      `clé de fa lue à la place de la clé de sol : ${reclefed} note${reclefed > 1 ? "s" : ""} remise${reclefed > 1 ? "s" : ""} à leur vraie hauteur`,
+    );
+  }
   if (folded > 0) {
     warnings.unshift(
       `${folded} note${folded > 1 ? "s" : ""} hors de la tessiture de la flûte ${folded > 1 ? "ont été ramenées" : "a été ramenée"} à l'octave jouable`,
