@@ -131,13 +131,7 @@ async function importOne(file: File) {
       show(90, "Écriture de la partition (MusicXML)…");
       const pages = await Promise.all(conversion.pages.map(async (f) => ({ name: f.name, xml: await readScoreBytes(f.bytes) })));
       const pieces = assembleOmrPages(pages);
-      const n = conversion.failed.length;
-      const skipped =
-        n === 0
-          ? []
-          : [
-              `page${n > 1 ? "s" : ""} ${conversion.failed.join(", ")} sur ${conversion.pageCount} non reconnue${n > 1 ? "s" : ""} (sautée${n > 1 ? "s" : ""}) : vérifiez la partition, ou corrigez avec ✏️ Corriger des notes`,
-            ];
+      const skipped = skippedPagesMessages(conversion);
       const stem = file.name.replace(/\.pdf$/i, "");
       for (const [k, piece] of pieces.entries()) {
         show(92 + (6 * k) / pieces.length, pieces.length > 1 ? `Rangement dans la bibliothèque (morceau ${k + 1} sur ${pieces.length})…` : "Rangement dans la bibliothèque…");
@@ -182,4 +176,27 @@ export function startImport(files: File[]): void {
     queue.length = 0;
     set({ kind: "done", results });
   })();
+}
+
+/**
+ * Avertissements des pages sautées : les pages aux portées courbes (photo d'un livre ouvert)
+ * à part, car seul un nouveau scan bien à plat peut les rendre lisibles.
+ */
+export function skippedPagesMessages(c: { failed: number[]; bent: number[]; pageCount: number }): string[] {
+  const bent = c.failed.filter((p) => c.bent.includes(p));
+  const other = c.failed.filter((p) => !c.bent.includes(p));
+  const pages = (list: number[]) => `page${list.length > 1 ? "s" : ""} ${list.join(", ")} sur ${c.pageCount}`;
+  const plural = (list: number[], word: string) => word + (list.length > 1 ? "s" : "");
+  const out: string[] = [];
+  if (other.length) {
+    out.push(
+      `${pages(other)} non ${plural(other, "reconnue")} (${plural(other, "sautée")}) : vérifiez la partition, ou corrigez avec ✏️ Corriger des notes`,
+    );
+  }
+  if (bent.length) {
+    out.push(
+      `${pages(bent)} ${plural(bent, "sautée")} : lignes de portée courbes ou penchées (photo d'un livre ouvert ?). Scannez ${bent.length > 1 ? "ces pages" : "cette page"} bien à plat, marges comprises, puis importez de nouveau`,
+    );
+  }
+  return out;
 }

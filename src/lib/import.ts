@@ -314,8 +314,8 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
     const keptId = flute?.getAttribute("id") ?? "";
     // Deux flûtes sur la même portée : la voix du haut pour l'élève, l'autre jouée par l'application.
     const secondVoice = splitFluteVoices(doc);
-    // Armures oubliées par Audiveris sur certains systèmes, puis clé de fa lue à la place de la
-    // clé de sol : vraies hauteurs.
+    // Armures oubliées par Audiveris sur certains systèmes, puis clé de fa ou d'ut lue à la place
+    // de la clé de sol : vraies hauteurs.
     if (flute && fromAudiveris(doc)) rekeyed = repairOmrKeys(flute);
     if (flute) reclefed = trebleClefOnly(flute);
     // Notes impossibles à la flûte (souvent une erreur de reconnaissance) : ramenées à l'octave jouable.
@@ -376,7 +376,7 @@ export function prepareImport(rawXml: string, fileName: string): PreparedImport 
   }
   if (reclefed > 0) {
     warnings.push(
-      `clé de fa lue à la place de la clé de sol : ${reclefed} note${reclefed > 1 ? "s" : ""} remise${reclefed > 1 ? "s" : ""} à leur vraie hauteur`,
+      `clé de fa ou d'ut lue à la place de la clé de sol : ${reclefed} note${reclefed > 1 ? "s" : ""} remise${reclefed > 1 ? "s" : ""} à leur vraie hauteur`,
     );
   }
   if (folded > 0) {

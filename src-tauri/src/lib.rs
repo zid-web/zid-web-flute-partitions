@@ -79,6 +79,9 @@ struct OmrResult {
     pages: usize,
     /// Pages non reconnues (sautées), ou abandonnées faute de temps.
     failed: Vec<usize>,
+    /// Parmi elles, pages dont les lignes de portée sont courbes ou trop penchées (photo d'un
+    /// livre ouvert) : à scanner de nouveau bien à plat.
+    bent: Vec<usize>,
     /// Vrai si l'utilisateur a annulé.
     cancelled: bool,
 }
@@ -91,6 +94,31 @@ fn is_progress_line(line: &str) -> bool {
         || line.contains("parts along")
         || line.contains("Exporting")
         || is_blank_page_line(line)
+        || is_bent_page_line(line)
+        || line.contains("Scale{")
+}
+
+/// Lignes de portée introuvables : page photographiée courbe (reliure) ou très penchée.
+fn is_bent_page_line(line: &str) -> bool {
+    line.contains("No regularly spaced lines found")
+}
+
+/// Interligne principal (en pixels) mesuré par Audiveris : « Scale{ interline(14,15,17) … ».
+fn interline_in(line: &str) -> Option<usize> {
+    let rest = &line[line.find("interline(")? + "interline(".len()..];
+    rest.split([',', ')']).nth(1)?.trim().parse().ok()
+}
+
+/// Résolution de relecture d'une page aux portées trop petites : Audiveris lit le mieux vers
+/// 20 pixels d'interligne. Bare Necessities (scan à 15 px à 300 ppp) : 34 mesures sur 44 et
+/// l'armure lue de travers à 300 ppp, 38 mesures et l'armure juste à 400 ppp ; plus fin
+/// (450 ppp), c'est de nouveau moins bon. None : la lecture à 300 ppp suffit.
+fn finer_dpi(interline: usize) -> Option<u32> {
+    if interline == 0 || interline >= 17 {
+        return None;
+    }
+    let dpi = 300 * 20 / interline as u32;
+    Some((dpi.div_ceil(25) * 25).clamp(325, 400))
 }
 
 /// Page sans portée (page de titre, préface, texte) : Audiveris ne trouve aucun système.
@@ -138,6 +166,7 @@ fn run_audiveris(
     pdf: &Path,
     out: &Path,
     sheet: Option<usize>,
+    dpi: Option<u32>,
     on_line: &(dyn Fn(&str) + Sync),
 ) -> bool {
     let _ = std::fs::create_dir_all(out);
@@ -150,8 +179,12 @@ fn run_audiveris(
     };
     cmd.arg("-batch")
         .arg("-constant")
-        .arg(NO_INDENT_SPLIT)
-        .arg("-export")
+        .arg(NO_INDENT_SPLIT);
+    if let Some(dpi) = dpi {
+        cmd.arg("-constant")
+            .arg(format!("org.audiveris.omr.image.ImageLoading.pdfResolution={dpi}"));
+    }
+    cmd        .arg("-export")
         .arg("-output")
         .arg(out);
     if let Some(n) = sheet {
@@ -284,6 +317,7 @@ fn convert_pdf_bytes(
     let next = AtomicUsize::new(1);
     let results: Mutex<Vec<(usize, Vec<PathBuf>)>> = Mutex::new(Vec::new());
     let failed: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    let bent: Mutex<Vec<usize>> = Mutex::new(Vec::new());
     let guess = pdf_page_count(bytes);
     let set_total = |n: usize| {
         let mut t = total.lock().unwrap();
@@ -313,9 +347,17 @@ fn convert_pdf_bytes(
                 let out = work.join(format!("p{n:03}"));
                 on_line(&format!("PAGE_START {n}"));
                 let blank = AtomicBool::new(false);
+                let curved = AtomicBool::new(false);
+                let interline = AtomicUsize::new(0);
                 let line = |l: &str| {
                     if is_blank_page_line(l) {
                         blank.store(true, Ordering::SeqCst);
+                    }
+                    if is_bent_page_line(l) {
+                        curved.store(true, Ordering::SeqCst);
+                    }
+                    if let Some(i) = interline_in(l) {
+                        interline.store(i, Ordering::SeqCst);
                     }
                     if n == 1 {
                         if let Some(count) = sheets_in(l) {
@@ -324,7 +366,7 @@ fn convert_pdf_bytes(
                     }
                     on_line(l);
                 };
-                let finished = run_audiveris(&exe, &pdf, &out, Some(n), &line);
+                let finished = run_audiveris(&exe, &pdf, &out, Some(n), None, &line);
                 // Audiveris n'a rien dit du nombre de pages (PDF très abîmé) : estimation
                 if n == 1 {
                     set_total(guess);
@@ -333,12 +375,26 @@ fn convert_pdf_bytes(
                 if finished {
                     collect_mxl(&out, &mut files);
                 }
+                // Portées trop petites sur le scan : page relue plus finement, gardée si elle a donné quelque chose.
+                if let Some(dpi) = finer_dpi(interline.load(Ordering::SeqCst)).filter(|_| finished) {
+                    let fine = work.join(format!("p{n:03}-{dpi}"));
+                    let mut finer = Vec::new();
+                    if run_audiveris(&exe, &pdf, &fine, Some(n), Some(dpi), &line) {
+                        collect_mxl(&fine, &mut finer);
+                    }
+                    if !finer.is_empty() {
+                        files = finer;
+                    }
+                }
                 files.sort();
                 if files.is_empty() && blank.load(Ordering::SeqCst) {
                     on_line(&format!("PAGE_DONE {n} empty"));
                 } else if files.is_empty() {
                     if !CANCEL.load(Ordering::SeqCst) {
                         failed.lock().unwrap().push(n);
+                        if curved.load(Ordering::SeqCst) {
+                            bent.lock().unwrap().push(n);
+                        }
                     }
                     on_line(&format!("PAGE_DONE {n} fail"));
                 } else {
@@ -366,6 +422,8 @@ fn convert_pdf_bytes(
         .collect::<Vec<_>>();
     let mut failed = failed.into_inner().unwrap();
     failed.sort();
+    let mut bent = bent.into_inner().unwrap();
+    bent.sort();
     let _ = std::fs::remove_dir_all(&work);
     if cancelled {
         return Err("Conversion annulée.".into());
@@ -377,6 +435,7 @@ fn convert_pdf_bytes(
         files,
         pages,
         failed,
+        bent,
         cancelled,
     })
 }
@@ -409,7 +468,12 @@ mod tests {
         assert!(lines.iter().any(|l| l.contains("StepMonitoring")));
         for f in &files {
             println!("{} : {} octets (base64)", f.name, f.data.len());
+            // OMR_OUT=dossier : fichiers gardés pour les relire (import complet côté TypeScript)
+            if let Ok(dir) = std::env::var("OMR_OUT") {
+                std::fs::write(Path::new(&dir).join(&f.name), STANDARD.decode(&f.data).unwrap()).unwrap();
+            }
         }
+        println!("pages courbes : {:?}", result.bent);
         assert!(!files.is_empty());
     }
 
@@ -430,6 +494,25 @@ mod tests {
         assert!(is_blank_page_line(line));
         assert!(is_progress_line(line));
         assert!(!is_blank_page_line("INFO  [g11#2]  PeakGraph 310  | Systems: #1[1] #2[2]"));
+    }
+
+    #[test]
+    fn relit_plus_finement_les_petites_portees() {
+        let line = "INFO  [bn2]  ScaleStep 65   | Scale{ interline(14,15,17) line(2,3,5) beam(10)}";
+        assert!(is_progress_line(line));
+        assert_eq!(interline_in(line), Some(15));
+        assert_eq!(finer_dpi(15), Some(400));
+        assert_eq!(finer_dpi(16), Some(375));
+        assert_eq!(finer_dpi(18), None); // Gariboldi : mieux à 300 ppp
+        assert_eq!(finer_dpi(0), None);
+        assert_eq!(finer_dpi(8), Some(400));
+    }
+
+    #[test]
+    fn reconnait_une_page_courbe() {
+        assert!(is_bent_page_line(
+            "WARN [cho#2] Book 2044 | Error processing stub org.audiveris.omr.step.StepException: No regularly spaced lines found"
+        ));
     }
 
     #[test]

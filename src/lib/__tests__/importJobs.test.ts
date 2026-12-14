@@ -54,3 +54,15 @@ describe("import en arrière-plan", () => {
     expect(gates.has("d.mxl")).toBe(false);
   });
 });
+
+describe("pages sautées d'un PDF", () => {
+  it("pages courbes à part : conseil de scanner à plat", async () => {
+    const { skippedPagesMessages } = await import("../importJobs");
+    expect(skippedPagesMessages({ failed: [], bent: [], pageCount: 2 })).toEqual([]);
+    const m = skippedPagesMessages({ failed: [2, 4], bent: [2], pageCount: 5 });
+    expect(m).toHaveLength(2);
+    expect(m[0]).toMatch(/^page 4 sur 5 non reconnue \(sautée\)/);
+    expect(m[1]).toMatch(/^page 2 sur 5 sautée : lignes de portée courbes ou penchées.*Scannez cette page bien à plat/);
+    expect(skippedPagesMessages({ failed: [1, 2], bent: [1, 2], pageCount: 2 })[0]).toMatch(/^pages 1, 2 sur 2 sautées.*ces pages/);
+  });
+});
