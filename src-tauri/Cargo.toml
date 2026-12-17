@@ -1,6 +1,6 @@
 [package]
 name = "flute-partitions"
-version = "0.7.16"
+version = "0.7.17"
 description = "Partitions de flûte interactives"
 edition = "2021"
 

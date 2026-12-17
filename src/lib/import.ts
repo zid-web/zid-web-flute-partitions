@@ -127,6 +127,17 @@ export function adoptOmrFlute(doc: Document): boolean {
   );
   const generic = parts.filter((p) => !pianos.has(idOf(p)) && GENERIC_PART.test(nameOf.get(idOf(p)) ?? ""));
   if (generic.length === 0 || generic.length + pianos.size !== parts.length) return false;
+  // Piano seul (nocturne…) : Audiveris range parfois quelques petites notes (fioritures, ossia)
+  // dans une partie « Voice » à part. Une vraie flûte a bien plus de notes : ces bribes restent du piano.
+  const pitches = (p: Element) => p.getElementsByTagName("pitch").length;
+  const pianoNotes = parts.filter((p) => pianos.has(idOf(p))).reduce((n, p) => n + pitches(p), 0);
+  if (pianoNotes > 0 && generic.reduce((n, p) => n + pitches(p), 0) < pianoNotes * 0.05) {
+    for (const p of generic) {
+      const name = root.querySelector(`:scope > part-list > score-part[id="${idOf(p)}"] > part-name`);
+      if (name) name.textContent = "Piano";
+    }
+    return false;
+  }
 
   const kids = (el: Element, name: string) => Array.from(el.children).filter((c) => c.localName === name);
   const measuresOf = (p: Element) => new Map(kids(p, "measure").map((m) => [m.getAttribute("number") ?? "", m]));

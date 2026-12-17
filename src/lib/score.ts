@@ -1,4 +1,5 @@
 import { OpenSheetMusicDisplay, type GraphicalNote, type Note } from "opensheetmusicdisplay";
+import { withClosedOctaveShifts } from "./octaveShift";
 import { measureTimeline, type MeasureTimeline } from "./accompaniment";
 import { DEFAULT_QPM, tempoMap } from "./tempo";
 import { swingTime } from "./swing";
@@ -83,7 +84,8 @@ export class ScoreController {
     this.tempos = tempoMap(xml);
     this.timeline = measureTimeline(xml);
     this.tempo = this.tempos[0] ?? DEFAULT_QPM;
-    await this.osmd.load(xml);
+    // 8va sans fin (Audiveris) : OSMD planterait à l'affichage
+    await this.osmd.load(withClosedOctaveShifts(xml));
     this.osmd.render();
     this.indexSteps();
     this.osmd.cursor.show();
