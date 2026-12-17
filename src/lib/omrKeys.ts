@@ -6,8 +6,8 @@
  *
  * Un vrai changement d'armure se fait après une double barre (ou une barre finale). Un
  * changement sans double barre est donc une erreur de lecture : les passages ainsi reliés
- * prennent la même armure, celle qui a des altérations (Audiveris oublie une armure, il n'en
- * invente pas). Si deux armures différentes avec altérations se suivent, rien n'est touché.
+ * prennent la même armure, celle qui a le plus d'altérations (Audiveris oublie une armure ou
+ * une partie de ses altérations, il n'en invente pas). Dièses et bémols mêlés : rien n'est touché.
  * Les notes sans accident écrit reçoivent l'altération de la nouvelle armure (ou celle d'un
  * accident précédent dans la mesure, ou de la note liée). Renvoie le nombre de notes changées.
  */
@@ -53,8 +53,11 @@ export function repairOmrKeys(part: Element): number {
   const target: number[] = [];
   const read: number[] = [];
   const regions = groups.flatMap((group) => {
-    const signed = new Set(group.map((r) => r.fifths).filter((f) => f !== 0));
-    const fix = signed.size === 1 ? [...signed][0] : null;
+    // Armure lue en entier là où elle a le plus d'altérations : Audiveris en oublie (1 ou 3 bémols
+    // au lieu de 4), il n'en ajoute pas. Dièses et bémols mêlés : on ne devine pas.
+    const signed = group.map((r) => r.fifths).filter((f) => f !== 0);
+    const sameSign = signed.length > 0 && (signed.every((f) => f > 0) || signed.every((f) => f < 0));
+    const fix = sameSign ? signed.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a)) : null;
     return group.map((r) => ({ ...r, fix: fix ?? r.fifths }));
   });
   regions.forEach((r, j) => {

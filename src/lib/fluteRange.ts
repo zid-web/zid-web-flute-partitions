@@ -55,17 +55,31 @@ export function keyAlter(letter: string, fifths: number): number {
   return 0;
 }
 
+/** Hauteur (en degrés : octave × 7 + lettre) de la ligne du milieu de la portée pour une clé. */
+const CLEF_REFERENCE: Record<string, number> = { G: 4 * 7 + 4, F: 3 * 7 + 3, C: 4 * 7 };
+const TREBLE_MIDDLE = 4 * 7 + 6; // Si4
+
+/** Degrés à ajouter pour lire en clé de sol une note écrite dans cette clé (0 : clé de sol). */
+function clefShift(clef: Element): number {
+  const sign = kid(clef, "sign")?.textContent?.trim() ?? "";
+  if (!(sign in CLEF_REFERENCE)) return 0; // percussion, tablature : pas de hauteur
+  const defaultLine = sign === "G" ? 2 : sign === "F" ? 4 : 3;
+  const line = Number(kid(clef, "line")?.textContent ?? defaultLine) || defaultLine;
+  const octave = Number(kid(clef, "clef-octave-change")?.textContent ?? 0) || 0;
+  return TREBLE_MIDDLE - (CLEF_REFERENCE[sign] + 2 * (3 - line) + 7 * octave);
+}
+
 /**
- * Une flûte s'écrit toujours en clé de sol : une clé de fa dans sa partie est une erreur de
- * reconnaissance (Audiveris lit parfois la clé de sol d'un système comme une clé de fa, et tout
- * le système descend d'une octave et une sixte). La clé redevient une clé de sol et chaque note
- * reprend sa vraie hauteur, à la même place sur la portée (12 degrés plus haut, de la 4ᵉ ligne
- * en fa à la 2ᵉ en sol) ; son altération est recalculée (accident écrit, sinon accident
- * précédent dans la mesure, sinon armure). Renvoie le nombre de notes corrigées.
+ * Une flûte s'écrit toujours en clé de sol : une autre clé dans sa partie (fa, ut) est une
+ * erreur de reconnaissance (Audiveris lit parfois la clé de sol d'un système comme une clé de fa
+ * ou d'ut, et tout le système est décalé). La clé redevient une clé de sol et chaque note
+ * reprend sa vraie hauteur, à la même place sur la portée (clé de fa : 12 degrés plus haut) ;
+ * son altération est recalculée (accident écrit, sinon accident précédent dans la mesure, sinon
+ * armure). Renvoie le nombre de notes corrigées.
  */
 export function trebleClefOnly(part: Element): number {
   let changed = 0;
-  let bass = false;
+  let shift = 0;
   let fifths = 0;
   for (const measure of Array.from(part.children).filter((c) => c.localName === "measure")) {
     const inMeasure = new Map<string, number>();
@@ -74,23 +88,23 @@ export function trebleClefOnly(part: Element): number {
         const f = Number(kid(kid(el, "key") ?? el, "fifths")?.textContent);
         if (kid(el, "key") && Number.isFinite(f)) fifths = f;
         for (const clef of Array.from(el.children).filter((c) => c.localName === "clef")) {
-          const sign = kid(clef, "sign");
+          shift = clefShift(clef);
+          if (shift === 0) continue;
+          kid(clef, "sign")!.textContent = "G";
           const line = kid(clef, "line");
-          bass = sign?.textContent?.trim() === "F" && (line?.textContent?.trim() ?? "4") === "4";
-          if (!bass) continue;
-          sign!.textContent = "G";
           if (line) line.textContent = "2";
+          else clef.appendChild(clef.ownerDocument.createElementNS(clef.namespaceURI, "line")).textContent = "2";
           kid(clef, "clef-octave-change")?.remove();
         }
         continue;
       }
-      if (el.localName !== "note" || !bass) continue;
+      if (el.localName !== "note" || shift === 0) continue;
       const pitch = kid(el, "pitch");
       const stepEl = pitch && kid(pitch, "step");
       const octaveEl = pitch && kid(pitch, "octave");
       const letter = stepEl?.textContent?.trim() ?? "";
       if (!pitch || !stepEl || !octaveEl || !LETTERS.includes(letter)) continue;
-      const degree = Number(octaveEl.textContent) * 7 + LETTERS.indexOf(letter) + 12;
+      const degree = Number(octaveEl.textContent) * 7 + LETTERS.indexOf(letter) + shift;
       const newLetter = LETTERS[degree % 7];
       const newOctave = Math.floor(degree / 7);
       const where = `${newLetter}${newOctave}`;

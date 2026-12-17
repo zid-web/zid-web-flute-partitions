@@ -52,8 +52,17 @@ describe("armures oubliées par Audiveris", () => {
     expect(pitches(doc)).toEqual(["F#5", "F5"]);
   });
 
-  it("deux armures avec altérations différentes : rien n'est deviné", () => {
-    const doc = score([`${key(1)}${sharp("F", 5)}`, `${key(2)}${sharp("C", 5)}`, `${key(0)}${note("C", 5)}`]);
+  it("armure lue en partie (1 ou 3 bémols au lieu de 4, Bare Necessities) : la plus complète", () => {
+    const flat = (step: string, octave: number) =>
+      `<note><pitch><step>${step}</step><alter>-1</alter><octave>${octave}</octave></pitch><duration>1</duration></note>`;
+    const doc = score([`${key(-4)}${flat("D", 5)}`, `${key(-1)}${note("D", 5)}${flat("B", 4)}`, `${key(-3)}${note("D", 5)}`]);
+    expect(repairOmrKeys(doc.querySelector("part")!)).toBe(2);
+    expect(pitches(doc)).toEqual(["Db5", "Db5", "Bb4", "Db5"]);
+    expect(fifths(doc)).toEqual(["-4", "-4", "-4"]);
+  });
+
+  it("dièses et bémols mêlés : rien n'est deviné", () => {
+    const doc = score([`${key(1)}${sharp("F", 5)}`, `${key(-2)}${note("C", 5)}`, `${key(0)}${note("C", 5)}`]);
     expect(repairOmrKeys(doc.querySelector("part")!)).toBe(0);
   });
 

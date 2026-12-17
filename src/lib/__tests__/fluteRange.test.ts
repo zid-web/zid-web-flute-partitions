@@ -43,6 +43,17 @@ describe("clé de fa impossible à la flûte (erreur de reconnaissance)", () => 
     expect(part.getElementsByTagName("line")[1].textContent).toBe("2");
   });
 
+  it("clé d'ut 4ᵉ ligne (aigus de Bare Necessities lus en ut) : notes remises en clé de sol", () => {
+    const doc = new DOMParser().parseFromString(
+      XML.replace("<sign>F</sign><line>4</line>", "<sign>C</sign><line>4</line>"),
+      "application/xml",
+    );
+    const part = doc.querySelector("part")!;
+    trebleClefOnly(part);
+    // ut 4ᵉ ligne → sol 2ᵉ ligne : 8 degrés plus haut (La2 → Si3, Si2 → Do4)
+    expect(pitches(part).slice(4, 6)).toEqual(["B3", "C4"]);
+  });
+
   it("ne touche pas une partie déjà en clé de sol", () => {
     const doc = new DOMParser().parseFromString(XML.replace("<sign>F</sign><line>4</line>", "<sign>G</sign><line>2</line>"), "application/xml");
     expect(trebleClefOnly(doc.querySelector("part")!)).toBe(0);
@@ -51,6 +62,6 @@ describe("clé de fa impossible à la flûte (erreur de reconnaissance)", () => 
   it("à l'import d'une partition reconnue : corrigée et signalée", () => {
     const { xml, warnings } = prepareImport(XML, "Gariboldi 11.mxl");
     expect(xml).not.toContain("<sign>F</sign>");
-    expect(warnings.some((w) => w.startsWith("clé de fa lue à la place de la clé de sol : 9 notes"))).toBe(true);
+    expect(warnings.some((w) => w.startsWith("clé de fa ou d'ut lue à la place de la clé de sol : 9 notes"))).toBe(true);
   });
 });

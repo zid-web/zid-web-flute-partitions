@@ -54,6 +54,8 @@ export interface PdfConversion {
   /** Nombre de pages du PDF, et pages non reconnues (sautées). */
   pageCount: number;
   failed: number[];
+  /** Parmi elles, pages aux lignes de portée courbes ou trop penchées (à scanner à plat). */
+  bent: number[];
 }
 
 /**
@@ -81,11 +83,13 @@ export async function convertPdf(file: File, onProgress?: (p: OmrProgress) => vo
       files: { name: string; data: string }[];
       pages: number;
       failed: number[];
+      bent?: number[];
     };
     return {
       pages: result.files.map((f) => ({ name: f.name, bytes: fromBase64(f.data) })),
       pageCount: result.pages,
       failed: result.failed,
+      bent: result.bent ?? [],
     };
   } finally {
     try {
