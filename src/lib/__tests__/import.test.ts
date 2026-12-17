@@ -139,6 +139,24 @@ describe("import d'une partition", () => {
     expect(warnings).toContain("partition reconnue automatiquement : des notes ou des rythmes peuvent être faux, relisez-la");
   });
 
+  it("piano seul reconnu depuis un PDF : quelques petites notes dans une partie « Voice » restent du piano", () => {
+    const n = (step: string, octave: number) => `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>1</voice></note>`;
+    const bar = (num: number) =>
+      `<measure number="${num}">${num === 1 ? "<attributes><divisions>1</divisions><staves>2</staves></attributes>" : ""}${["C", "E", "G", "C"]
+        .map((s) => n(s, 5))
+        .join("")}<backup><duration>4</duration></backup>${["C", "G", "E", "G"].map((s) => n(s, 3)).join("")}</measure>`;
+    const piano = Array.from({ length: 12 }, (_, i) => bar(i + 1)).join("");
+    // fioriture lue comme une partie à part, sur une seule mesure
+    const fioritura = Array.from({ length: 12 }, (_, i) =>
+      i === 5 ? `<measure number="6">${n("A", 5) + n("B", 5) + n("C", 6) + n("D", 6)}</measure>` : `<measure number="${i + 1}"><note><rest measure="yes"/><duration>4</duration></note></measure>`,
+    ).join("");
+    const xml = `<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>Voice</part-name></score-part>
+<score-part id="P2"><part-name>Voice</part-name></score-part></part-list><part id="P1">${piano}</part><part id="P2">${fioritura}</part></score-partwise>`;
+    const { entry, accompaniment } = prepareImport(xml, "nocturne.mxl");
+    expect(entry.kind).toBe("piano");
+    expect(accompaniment).toBeUndefined();
+  });
+
   it("sans flûte mais avec un piano : partition pour piano seul", () => {
     const { entry, xml, accompaniment, warnings } = prepareImport(DUET.replace("Flûte", "Violon"), "x.xml");
     expect(entry.kind).toBe("piano");
