@@ -63,7 +63,7 @@ def one(job):
         sounds[key] = base64.b64encode(mp3).decode()
         fl = flux(x)
         rows[key] = {"crete": float(np.abs(x).max()), "clics": len(M.clicks(x)), "flux median": float(np.median(fl)), "flux 95 %": float(np.percentile(fl, 95)), "volume LUFS": loudness(x)}
-        f, t, s = spectrogram(y.mean(1) if False else y[:, 0], M.R, nperseg=2048, noverlap=1024)
+        f, t, s = spectrogram(y[:, 0], M.R, nperseg=2048, noverlap=1024)
         keep = f < 9000
         ax.pcolormesh(t, f[keep] / 1000, 10 * np.log10(s[keep] + 1e-12), vmin=-95, vmax=-35, cmap="magma", rasterized=True)
         ax.set_title(f"{TITLES[key]} — {rows[key]['clics']} clic(s), flux spectral {rows[key]['flux median']:.3f}", loc="left", fontsize=10)

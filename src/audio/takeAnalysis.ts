@@ -29,6 +29,24 @@ export function envelope(x: Float32Array, rate: number, win = 0.01): Float32Arra
   return out;
 }
 
+/** Plus long passage où le volume reste régulier (2,5 dB), entre `from` et `to` (s). */
+export function evenSpan(levels: Float32Array, step: number, from: number, to: number): [number, number] | undefined {
+  let best: [number, number] | undefined;
+  const last = Math.min(levels.length - 1, Math.floor(to / step) - 1);
+  for (let i = Math.ceil(from / step); i <= last; i++) {
+    let low = levels[i];
+    let high = levels[i];
+    let j = i;
+    while (j <= last && Math.max(high, levels[j]) <= 1.334 * Math.min(low, levels[j])) {
+      low = Math.min(low, levels[j]);
+      high = Math.max(high, levels[j]);
+      j++;
+    }
+    if (!best || (j - i) * step > best[1] - best[0]) best = [i * step, j * step];
+  }
+  return best;
+}
+
 /** Amplitude de la composante de fréquence `f` (fenêtre de Hann). */
 export function partial(x: Float32Array, rate: number, f: number, from = 0, to = x.length): number {
   const n = to - from;

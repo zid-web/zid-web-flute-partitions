@@ -145,11 +145,11 @@ describe("couverture", () => {
   it("annonce le mezzo-piano tenu comme simulé : il n'a pas été enregistré", () => {
     for (const row of map) expect(row.cells.find((c) => c.style === "tenue" && c.dynamic === "mp")!.simulated).toBe(true);
   });
-  it("dit où une prise tenue remplace une détachée : partout sous Sol4, moins d'une fois sur quatre au-dessus", () => {
+  it("dit où une prise tenue remplace une détachée : partout sous Sol4, environ une fois sur quatre au-dessus (une prise qui faiblit déjà n'est pas étirée)", () => {
     const short = map.flatMap((r) => r.cells.filter((c) => c.style === "détachée").map((c) => ({ midi: r.midi, ...c })));
     expect(short.filter((c) => c.midi < 67).every((c) => c.replaced)).toBe(true);
     const above = short.filter((c) => c.midi >= 67);
-    expect(above.filter((c) => c.replaced).length / above.length).toBeLessThan(0.25);
+    expect(above.filter((c) => c.replaced).length / above.length).toBeLessThan(0.28);
     expect(map.flatMap((r) => r.cells).every((c) => !c.replaced || c.style === "détachée")).toBe(true);
   });
   it("résume la banque livrée", () => {

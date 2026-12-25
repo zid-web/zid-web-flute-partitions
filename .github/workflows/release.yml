@@ -50,16 +50,21 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: Safari
+        id: safari
         continue-on-error: true
         run: |
           mkdir -p essai
-          npx vite preview --port 5190 > essai/preview.log 2>&1 &
+          node node_modules/vite/bin/vite.js preview --port 5190 > essai/preview.log 2>&1 &
+          serveur=$!
           npx vite --port 5181 > essai/vite.log 2>&1 &
           sudo safaridriver --enable
           sleep 5
-          node bench/navigateurs.mjs safari 2>&1 | tee essai/safari.txt
+          set -o pipefail
+          SERVEUR=$serveur node bench/navigateurs.mjs safari 2>&1 | tee essai/safari.txt
       - name: Application Mac
         run: |
+          set -o pipefail
+          node bench/preparer-essai.mjs
           npx tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
           bash bench/essai-mac.sh src-tauri/target/release/bundle/macos/*.app 2>&1 | tee essai/application.txt
       - uses: actions/upload-artifact@v4
@@ -67,6 +72,9 @@ jobs:
         with:
           name: essai-mac
           path: essai
+      - name: Bilan (l'essai de Safari n'arrête pas celui de l'application, mais compte)
+        if: steps.safari.outcome == 'failure'
+        run: echo "Safari a échoué, voir l'étape Safari" && exit 1
 
   desktop:
     if: ${{ !inputs.essai }}

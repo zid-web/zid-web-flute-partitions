@@ -17,6 +17,8 @@ Rien n'est synthétisé, transposé, ni doté d'un vibrato. Traitement, toujours
     (hauteur × force, ajusté sur toutes les prises) donne la valeur attendue de chaque harmonique ;
     chaque voie y est ramenée par un filtre fixe à phase minimale, ±12 dB au plus ;
   - dérive lente de justesse retirée (< 1 Hz : le vibrato du flûtiste reste entier) ;
+  - tenues graves (jusqu'à Mi5) : le timbre change pendant les 5 s de la prise (jusqu'à 30 % sur La4) et
+    sautait d'une note à l'autre ; cette lente dérive est retirée, harmonique par harmonique, ±8 dB au plus ;
   - lents changements de volume de la tenue retirés, volume égalisé (la nuance écrite fixe le volume dans l'application) ;
   - tenues : 5 s de son tenu, puis la vraie fin de la note (`tail`), avec sa résonance.
 Stéréo d'origine, FLAC 16 bits. Nécessite ffmpeg, numpy et scipy.
@@ -44,6 +46,10 @@ MAX_CORRECTION = 12.0
 STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 # Les fichiers VSCO nomment le do central « C3 » : octave du nom + 1 = octave scientifique.
 NAME = re.compile(r"LDFlute_(susNV|susvib|expvib|stac)_([A-G])(#?)(\d)_v(\d)_(?:rr)?(\d)\.wav$")
+
+
+# jusqu'à cette note (Mi5), le timbre des tenues évolue assez pour s'entendre d'une prise à l'autre
+LOW = 76
 
 
 def decode(path: Path) -> np.ndarray:
@@ -120,6 +126,24 @@ def steady(x: np.ndarray, a: float, b: float) -> np.ndarray:
     return x * np.exp(track)[:, None]
 
 
+def even_timbre(x: np.ndarray, f0: float, a: float, b: float) -> np.ndarray:
+    """Retire la lente évolution du timbre d'une tenue (> 1 s, ±8 dB par harmonique) : le son des prises
+    graves s'éclaircit pendant les 5 s, alors qu'une note courte n'en joue que le début. Filtres fixes
+    fondus l'un dans l'autre toutes les 0,6 s : vibrato, souffle et attaque restent intacts."""
+    centers = np.arange(a + 0.6, max(a + 0.7, b - 0.5), 0.6)
+    pieces = [harmonics(x[int((c - 0.6) * RATE) : int((c + 0.6) * RATE)], f0) for c in centers]
+    whole = harmonics(x[int(a * RATE) : int(b * RATE)], f0)
+    t = np.arange(len(x)) / RATE
+    y = np.zeros_like(x)
+    for i, c in enumerate(centers):
+        w = np.interp(t, centers, np.eye(len(centers))[i])
+        for ch in (0, 1):
+            n = int(np.isfinite(whole[:, ch]).sum())
+            gains = np.clip(whole[:n, ch] - pieces[i][:n, ch], -8, 8)
+            y[:, ch] += w * fftconvolve(x[:, ch], room_filter(gains, f0))[: len(x)]
+    return y
+
+
 def harmonics(x: np.ndarray, f0: float) -> np.ndarray:
     """Part de chaque harmonique dans l'énergie de chaque voie (dB), n × 2 ; nan au-delà de 16 kHz."""
     n = 1 << 18
@@ -151,10 +175,14 @@ def analyse(job: tuple[Path, list[int]]) -> dict:
         a, b = 0.5, min(3.5, len(x) / RATE - 0.3)
         end = float(np.flatnonzero(env > np.median(env) * 0.6)[-1]) * 0.01
         x = steady(straighten(x, f0, 0.3, end - 0.05), 0.35, end - 0.1)
+        # le modèle de timbre se calcule sur l'enregistrement tel quel
+        plain = harmonics(x[int(a * RATE) : int(b * RATE)], f0)
+        if midi <= LOW:
+            x = steady(even_timbre(x, f0, 0.25, end - 0.1), 0.35, end - 0.1)
     body = x[int(a * RATE) : int(b * RATE)]
     level = float(np.sqrt((body ** 2).mean()))
     return {"kind": kind, "midi": midi, "layer": int(velocity), "take": int(take), "f0": f0, "x": x, "a": a, "b": b,
-            "strength": strength(kind, layers, int(velocity)), "harm": harmonics(body, f0),
+            "strength": strength(kind, layers, int(velocity)), "harm": harmonics(body, f0) if kind == "stac" else plain,
             "snr": round(20 * np.log10(level / max(noise, 1e-9)), 1), "sourceDb": round(20 * np.log10(level), 1)}
 
 
@@ -249,6 +277,14 @@ def finish(job: tuple[dict, np.ndarray]) -> dict:
            "attack": round(attack, 4), "ready": round(ready, 3), "end": round(end, 3), "tail": round(tail, 3),
            "tailEnd": round(last, 3), "sourceDb": t["sourceDb"], "snr": t["snr"],
            "correction": round(max(correction), 1), "bytes": (OUT / name).stat().st_size}
+    if kind == "stac":
+        # plus long passage de volume régulier (2,5 dB) entre l'attaque et la fin : le seul qu'on peut répéter
+        e = 20 * np.log10(np.sqrt(np.convolve((x ** 2).mean(1), np.ones(353) / 353, "same"))[::44] + 1e-9)
+        lo, hi = int((attack + 0.012) * RATE / 44), int(min(last - 0.03, tail) * RATE / 44) + 1
+        spans = [(j - i, i, j) for i in range(lo, hi) for j in range(i + 1, hi) if np.ptp(e[i : j + 1]) <= 2.5]
+        if spans:
+            _, i, j = max(spans)
+            row["even"] = [round(i * 44 / RATE, 3), round(j * 44 / RATE, 3)]
     return {**row, "vib": vib} if vib else row
 
 

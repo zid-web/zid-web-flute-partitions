@@ -19,8 +19,8 @@ import { midiToFreq } from "../lib/notes";
 import { REVERB_DRY, REVERB_WET } from "../lib/roomImpulse";
 import { chooseSource, emitDiagnostic, type FlutePlayer, roomImpulse, sampleGain, type SampledFlute, softClipCurve } from "../lib/sampler";
 import { dynamicGain, type ScheduledNote } from "../lib/synth";
-import { type Bank, brightnessTilt, chooseTake, describeTake, equivalentTakes, type FluteTake, MAX_SHIFT, type NoteRequest, playbackRate, SHORT_FADE, SLUR_SKIP, stretch, TILT_CORNER, tiltLoudness } from "./fluteLibrary";
-import { entryPoint, fades, localLevel, phaseShift, type Spot } from "./splice";
+import { type Bank, brightnessTilt, chooseTake, describeTake, equivalentTakes, type FluteTake, loopEnd, MAX_SHIFT, type NoteRequest, playbackRate, SHORT_FADE, SLUR_SKIP, stretch, TILT_CORNER, tiltLoudness } from "./fluteLibrary";
+import { entryPoint, fades, heardEnd, heardStart, LEVEL_WIDTH, localLevel, loudest, phaseShift, type Spot } from "./splice";
 import { LEVEL_STEP, type LoadedTake, TakeStore } from "./takeStore";
 import { VoiceManager } from "./VoiceManager";
 
@@ -339,13 +339,15 @@ export class MultisampledFlute implements FlutePlayer {
       ({ pos, reached } = this.enterSlur(loaded, rate, start, sounding + hold, glide, last, (at) => level / playedLevel(at), env));
     } else {
       // le son atteint la moitié de son volume à l'instant écrit
-      pos = Math.max(0, take.attack - MAX_LEAD * rate);
-      start = t - (take.attack - pos) / rate;
+      const heard = playedLevel(take.attack + 0.01);
+      const attack = take.kind === "detachee" ? take.attack : heardStart(loaded.levels, LEVEL_STEP, take.attack, loudest(loaded.levels, LEVEL_STEP, take.attack, take.attack + Math.min(0.25, sounding) * rate));
+      pos = Math.max(0, attack - MAX_LEAD * rate);
+      start = t - (attack - pos) / rate;
       if (start < c.currentTime) {
         pos += (c.currentTime - start) * rate;
         start = c.currentTime;
       }
-      reached = level / playedLevel(take.attack + 0.01);
+      reached = level / heard;
       env.gain.setValueAtTime(0, start);
       // prise entamée après son début : entrée plus douce, le son y est déjà présent
       env.gain.linearRampToValueAtTime(reached, start + (pos > 0.005 ? 0.03 : 0.005));
@@ -362,6 +364,8 @@ export class MultisampledFlute implements FlutePlayer {
     }
     const voice = {
       start,
+      // la résonance de la prise continue un peu après la fin écrite
+      end: end + hold + 0.4,
       release: (at: number, fade: number) => {
         // le nœud a déjà ses automations : on éteint en aval
         const off = c.createGain();
@@ -469,10 +473,16 @@ export class MultisampledFlute implements FlutePlayer {
     // `late` : retard pris pendant un passage lié, où la lecture n'est pas encore à sa vitesse
     const segments: Segment[] = [{ at: start, pos: pos - late, volume: 1 }];
     const detached = take.kind === "detachee";
-    const cuts: { at: number; from: number; to: number; fade: number }[] = [];
+    /** `even` : reprise dans le son plein, où le volume est le même ; le corriger à chaque reprise ferait enfler la note. */
+    const cuts: { at: number; from: number; to: number; fade: number; even?: boolean }[] = [];
     // Fin : le passage enregistré se termine à `tailEnd`, on y entre assez tôt pour l'entendre naturel.
-    const tailLead = Math.min(take.tailEnd - take.tail, detached ? 0.03 : Math.max(0.05, 0.35 * sounding) * rate);
-    const tailFrom = take.tailEnd - tailLead;
+    const wantedLead = detached ? 0.03 : Math.max(0.05, 0.35 * sounding) * rate;
+    // note brève : elle s'éteint par rapport à son plus fort moment, pas à celui de toute la prise
+    const body = pos + Math.max(0, sounding - wantedLead / rate) * rate;
+    const crest = sounding < 0.6 ? loudest(l.levels, LEVEL_STEP, pos, body) / Math.max(0.05, localLevel(l.levels, LEVEL_STEP, body, LEVEL_WIDTH)) : 1;
+    const tailEnd = detached ? take.tailEnd : heardEnd(l.levels, LEVEL_STEP, take.tail, take.tailEnd, wantedLead, Math.min(1.6, crest));
+    const tailLead = Math.min(tailEnd - take.tail, wantedLead);
+    const tailFrom = tailEnd - tailLead;
     const tailAt = end - tailLead / rate;
     const here = (at: number) => {
       const s = segments[segments.length - 1];
@@ -487,11 +497,11 @@ export class MultisampledFlute implements FlutePlayer {
       const back = stretch(take);
       while (back && here(tailAt) > tailFrom + 0.012 && cuts.length < 6) {
         const s = segments[segments.length - 1];
-        const at = s.at + (take.tail - fade - s.pos) / rate;
-        const jump = Math.min(back, Math.max(0.03, here(tailAt) - tailFrom));
-        cuts.push({ at, from: here(at), to: here(at) - jump, fade });
-        segments.push({ at, pos: take.tail - fade - jump, volume: 1 });
-        if (at + fade > tailAt - 0.01 || jump / rate < 0.03) break;
+        const at = s.at + (loopEnd(take) - fade - s.pos) / rate;
+        const jump = Math.min(back, Math.max(0.02, here(tailAt) - tailFrom));
+        cuts.push({ at, from: here(at), to: here(at) - jump, fade, even: true });
+        segments.push({ at, pos: loopEnd(take) - fade - jump, volume: 1 });
+        if (at + fade > tailAt - 0.01 || jump / rate < 0.02) break;
       }
     }
     while (!detached && here(tailAt) > take.end + 0.02 && take.end - loopFrom > 0.2) {
@@ -527,7 +537,9 @@ export class MultisampledFlute implements FlutePlayer {
         if (fadeIn) g.gain.setValueCurveAtTime(scaled(fadeIn.curve, volume), seg.at, fadeIn.time);
         if (cut) {
           const middle = cut.fade / 2;
-          const fit = phaseShift(spotOf(l, cut.from + middle * rate), spotOf(l, cut.to + middle * rate));
+          // position réelle : le raccord d'avant a déjà décalé la lecture d'une fraction de période
+          const from = seg.pos + (cut.at - seg.at) * rate;
+          const fit = phaseShift(spotOf(l, from + middle * rate), spotOf(l, cut.to + middle * rate));
           const shape = fades(fit.match);
           segments[i + 1].pos = Math.max(0, cut.to + fit.shift);
           const outAt = Math.max(cut.at, seg.at + (fadeIn?.time ?? 0) + 0.001);
@@ -536,10 +548,10 @@ export class MultisampledFlute implements FlutePlayer {
           src.start(seg.at, i ? seg.pos : pos);
           src.stop(outAt + cut.fade + 0.005);
           // même volume de part et d'autre du raccord
-          const width = detached ? 0.03 : 0.12;
-          const a = localLevel(l.levels, LEVEL_STEP, cut.from, width);
+          const width = detached ? 0.03 : LEVEL_WIDTH;
+          const a = localLevel(l.levels, LEVEL_STEP, from, width);
           const b = localLevel(l.levels, LEVEL_STEP, segments[i + 1].pos, width);
-          volume *= Math.max(0.6, Math.min(1.7, a / Math.max(0.05, b)));
+          if (!cut.even) volume *= Math.max(0.6, Math.min(1.7, a / Math.max(0.05, b)));
           segments[i + 1].volume = volume;
         }
         node = src.connect(g);

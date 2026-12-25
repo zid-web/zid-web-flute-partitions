@@ -76,6 +76,49 @@ export function localLevel(levels: Float32Array, step: number, at: number, width
   return b > a ? Math.sqrt(sum / (b - a)) : 1;
 }
 
+/** Volume (interpolé) à un instant ; les volumes sont centrés sur leur pas. */
+function levelAt(levels: Float32Array, step: number, at: number): number {
+  const x = Math.max(0, Math.min(levels.length - 1, at / step - 0.5));
+  const i = Math.min(levels.length - 2, Math.floor(x));
+  return levels.length < 2 ? (levels[0] ?? 0) : levels[i] + (levels[i + 1] - levels[i]) * (x - i);
+}
+
+/** Largeur (s) sur laquelle on compare les volumes de part et d'autre d'un raccord dans un son tenu. */
+export const LEVEL_WIDTH = 0.12;
+
+/** Plus fort moment d'un passage. */
+export function loudest(levels: Float32Array, step: number, from: number, to: number): number {
+  let top = 0;
+  for (let at = from; at <= to; at += step / 2) top = Math.max(top, levelAt(levels, step, at));
+  return top;
+}
+
+/**
+ * Départ entendu d'une prise tenue : instant où le son atteint la moitié de `reference`, cherché autour
+ * de `attack`. Le repère de la prise se rapporte à son volume moyen sur plusieurs secondes ; une note
+ * n'en joue que le début, parfois plus fort ou plus doux.
+ */
+export function heardStart(levels: Float32Array, step: number, attack: number, reference: number): number {
+  for (let at = Math.max(0, attack - 0.05); at < attack + 0.08; at += 0.001) if (levelAt(levels, step, at) >= reference / 2) return at;
+  return attack;
+}
+
+/**
+ * Fin entendue : dernier instant où le son dépasse la moitié du plus fort de la note. `crest` : ce plus
+ * fort, rapporté au volume juste avant le passage final (1 pour un son égal).
+ */
+export function heardEnd(levels: Float32Array, step: number, tail: number, tailEnd: number, lead: number, crest = 1): number {
+  let end = tailEnd;
+  // l'entrée dépend de la fin trouvée : deux passes suffisent
+  for (let pass = 0; pass < 2; pass++) {
+    const reference = crest * localLevel(levels, step, Math.max(tail, end - lead), LEVEL_WIDTH);
+    let at = Math.min(levels.length * step, tailEnd + 0.15);
+    while (at > tailEnd - 0.1 && levelAt(levels, step, at) < reference / 2) at -= 0.001;
+    end = at;
+  }
+  return end;
+}
+
 /** Ce qu'il faut savoir d'une prise pour y entrer au milieu du son. */
 export interface Held {
   /** Début et fin du son établi (s). */

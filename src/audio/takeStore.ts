@@ -5,7 +5,7 @@
  */
 import { type Bank, type FluteTake, type VscoRow, vscoTakes } from "./fluteLibrary";
 import { philharmoniaTakes, readPhilharmoniaTake } from "./philharmonia";
-import { envelope, harmonicEnergies, measureTake, TARGET_RMS } from "./takeAnalysis";
+import { envelope, evenSpan, harmonicEnergies, measureTake, TARGET_RMS } from "./takeAnalysis";
 
 export interface LoadedTake {
   take: FluteTake;
@@ -147,7 +147,8 @@ export class TakeStore {
       tailEnd,
       cents: m.cents,
     };
-    const exact = { ...take, ...measured };
-    return { take: exact, buffer, gain: m.gain, levels: levelsOf(buffer, TARGET_RMS / m.gain), harmonics: harmonicsOf(buffer, exact) };
+    const levels = levelsOf(buffer, TARGET_RMS / m.gain);
+    const exact = { ...take, ...measured, ...(take.kind === "detachee" && { even: evenSpan(levels, LEVEL_STEP, attack + 0.012, tailEnd - 0.03) }) };
+    return { take: exact, buffer, gain: m.gain, levels, harmonics: harmonicsOf(buffer, exact) };
   }
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { midiToFreq } from "../../lib/notes";
 import { readPhilharmoniaZip } from "../philharmonia";
 import { analyseSound, spectrogram, timbreDistance } from "../qualityAnalyzer";
-import { measureTake } from "../takeAnalysis";
+import { evenSpan, measureTake } from "../takeAnalysis";
 import { type Voice, VoiceManager } from "../VoiceManager";
 
 const RATE = 44100;
@@ -61,7 +61,7 @@ describe("gestionnaire de voix", () => {
   it("éteint la plus ancienne au-delà de la limite", () => {
     const m = new VoiceManager(2);
     const released: number[] = [];
-    const voice = (start: number): Voice => ({ start, release: () => released.push(start) });
+    const voice = (start: number): Voice => ({ start, end: 9, release: () => released.push(start) });
     const first = voice(1);
     m.add(first, 0);
     m.add(voice(2), 0);
@@ -94,5 +94,17 @@ describe("zip Philharmonia", () => {
   });
   it("refuse un autre fichier", async () => {
     await expect(readPhilharmoniaZip(new Blob(["pas un zip"]))).rejects.toThrow("zip");
+  });
+});
+
+describe("passage régulier d'une prise détachée", () => {
+  it("évite l'attaque et la partie qui faiblit", () => {
+    const levels = Float32Array.from([0.1, 0.5, 1, 0.95, 1, 0.9, 0.6, 0.4, 0.2, 0.1]);
+    const [from, to] = evenSpan(levels, 0.01, 0, 0.1)!;
+    expect(from).toBeCloseTo(0.02);
+    expect(to).toBeCloseTo(0.06);
+  });
+  it("rien à répéter dans une prise trop courte", () => {
+    expect(evenSpan(new Float32Array(3), 0.01, 0.05, 0.06)).toBeUndefined();
   });
 });

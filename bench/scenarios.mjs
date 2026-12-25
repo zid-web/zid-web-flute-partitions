@@ -129,8 +129,8 @@ const scenarios = {
     await ready(page);
     await listen(page).click();
     await sounding(page);
-    await until(page, async () => (await (await caches.open("flute-prises-v2")).keys()).length >= 70);
-    const kept = await page.evaluate(async () => (await (await caches.open("flute-prises-v2")).keys()).length);
+    await until(page, async () => (await (await caches.open("flute-prises-v3")).keys()).length >= 70);
+    const kept = await page.evaluate(async () => (await (await caches.open("flute-prises-v3")).keys()).length);
     await context.setOffline(true);
     await page.reload();
     await page.locator(".card").filter({ hasText: /joie/i }).first().click();

@@ -97,7 +97,7 @@ export async function cacheLibraryForOffline(ids: string[]): Promise<void> {
   if (warmed || saveData || !navigator.onLine || !navigator.serviceWorker?.controller) return;
   warmed = true;
   // prises d'une version précédente : mêmes noms, autre préparation
-  void caches.delete("flute-prises-v1");
+  for (const old of ["flute-prises-v1", "flute-prises-v2"]) void caches.delete(old);
   for (const id of ids) {
     try {
       await (await fetch(vscoDir() + id, { priority: "low" } as RequestInit)).arrayBuffer();

@@ -20,7 +20,7 @@
       const ctx = this.context;
       let p = taps.get(ctx);
       if (!p) {
-        p = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))).then(() => {
+        p = ctx.audioWorklet.addModule(window.__tapUrl ?? URL.createObjectURL(new Blob([code], { type: "text/javascript" }))).then(() => {
           const t = new AudioWorkletNode(ctx, "tap", { numberOfOutputs: 0 });
           window.__tap = { ctx, read: (m) => new Promise((r) => ((t.port.onmessage = (e) => r(e.data)), t.port.postMessage(m))) };
           return t;

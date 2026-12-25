@@ -30,6 +30,8 @@ export interface FluteTake {
   /** Vraie fin de la note : début du passage gardé, et instant où elle s'éteint (demi-niveau). */
   tail: number;
   tailEnd: number;
+  /** Prise détachée : plus long passage de volume régulier, début et fin (s). Le seul qu'on peut répéter. */
+  even?: readonly number[];
   /** Sommets du vibrato du flûtiste (s). */
   vib?: readonly number[];
   /** Rapport signal/bruit de l'enregistrement brut (dB), s'il est connu. */
@@ -59,6 +61,7 @@ export interface VscoRow {
   /** Signal/bruit de l'enregistrement brut et correction de salle moyenne (dB). */
   snr: number;
   correction: number;
+  even?: number[];
   vib?: number[];
   bytes: number;
 }
@@ -101,6 +104,7 @@ export function vscoTakes(rows: VscoRow[]): FluteTake[] {
         end: r.end,
         tail: r.tail,
         tailEnd: r.tailEnd,
+        even: r.even,
         vib: r.vib,
         snr: r.snr,
         cents: r.cents,
@@ -136,11 +140,15 @@ const FAST = 0.3;
 
 /** Raccord au milieu d'une prise détachée (s). */
 export const SHORT_FADE = 0.015;
+/** Fin du passage qu'on peut reprendre : dans la partie qui faiblit, chaque reprise s'entendrait. */
+export const loopEnd = (t: FluteTake) => t.even?.[1] ?? t.attack;
 /** Longueur (s) du milieu d'une prise détachée qu'on peut reprendre sans toucher à l'attaque ni à la fin ; 0 si trop court. */
 export function stretch(t: FluteTake): number {
-  const middle = t.tail - SHORT_FADE - (t.attack + 0.015);
-  return middle >= 0.03 ? middle : 0;
+  const middle = t.even ? t.even[1] - t.even[0] - SHORT_FADE : 0;
+  return middle >= 0.02 ? middle : 0;
 }
+/** Reprises au plus d'un même milieu : au-delà, une prise tenue sonne plus naturel. */
+const MAX_REPEATS = 3;
 
 /**
  * Coût d'une prise pour une note (0 = idéale) : hauteur, nuance, articulation, durée, qualité de
@@ -154,7 +162,7 @@ export function takeCost(t: FluteTake, n: NoteRequest): number {
     // une prise brève ne tient pas une note plus longue qu'elle, et n'a pas de milieu où entrer
     const missing = n.sounding - (t.tailEnd - t.attack);
     if (n.slurredIn || missing > 0.15) return Infinity;
-    cost += Math.max(0, missing - 0.02) * (stretch(t) ? 6 : 60) + (wantsDetached(n) ? 0 : 1);
+    cost += Math.max(0, missing - 0.02) * (missing <= MAX_REPEATS * stretch(t) + 0.02 ? 6 : 60) + (wantsDetached(n) ? 0 : 1);
   } else if (wantsDetached(n)) {
     cost += t.kind === "tenue" ? 1.5 : 2;
   } else {

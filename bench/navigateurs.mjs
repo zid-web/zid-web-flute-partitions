@@ -5,6 +5,7 @@
  * 1. par les boutons : ouvrir une partition, écouter, arrêter, rejouer (clics, crête, délai de départ) ;
  * 2. mêmes notes rendues hors temps réel, comparées au rendu de Chromium (`reference-chromium.json`,
  *    écrit par `node bench/navigateurs.mjs chromium`).
+ * 3. avec SERVEUR=<pid du serveur de l'application> : hors ligne, le serveur arrêté pour de bon.
  */
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -21,6 +22,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Dans la page : niveau (dB) toutes les 20 ms de chaque phrase, et crête. */
 const renderCode = `async (phrases) => {
+  // même salle calculée (tirée au hasard) dans tous les navigateurs
+  let seed = 1;
+  Math.random = () => ((seed = (seed * 48271) % 2147483647) - 1) / 2147483646;
   const { render } = await import("/src/audio/comparison.ts");
   const out = {};
   for (const [name, notes] of Object.entries(phrases)) {
@@ -123,6 +127,34 @@ try {
   }
   report.alertes = await run(`async () => [...document.querySelectorAll(".message, .sound-note")].map((e) => e.textContent)`);
   report.erreurs = await run(`async () => window.__err`);
+
+  if (process.env.SERVEUR && report.son) {
+    // un échec ici n'empêche pas les mesures suivantes
+    try {
+      const kept = `async () => (navigator.serviceWorker && (await navigator.serviceWorker.getRegistration()) ? (await caches.has("flute-prises-v3")) ? (await (await caches.open("flute-prises-v3")).keys()).length : 0 : -1)`;
+      await call("POST", `${session}/url`, { url: APP }); // la page passe sous le contrôle du service worker
+      await run("async (code) => { (0, eval)(code); }", tapCode);
+      await click('//*[contains(@class,"card")][contains(.,"Menuet")]//*[self::button or self::a or self::h3 or self::h2][1] | //button[contains(@class,"card")][contains(.,"Menuet")]');
+      await click(button("Écouter"));
+      let n = 0;
+      for (const end = Date.now() + 60000; Date.now() < end && n < 70 && n >= 0; await sleep(1000)) n = await run(kept);
+      report.horsLigne = { prisesGardees: n };
+      process.kill(Number(process.env.SERVEUR));
+      await sleep(1500);
+      report.horsLigne.serveur = await fetch(APP).then(() => "ENCORE JOIGNABLE", () => "arrêté");
+      await call("POST", `${session}/url`, { url: APP });
+      await run("async (code) => { window.__err = []; addEventListener('error', (e) => __err.push(e.message)); (0, eval)(code); }", tapCode);
+      await click('//*[contains(@class,"card")][contains(.,"joie")]//*[self::button or self::a or self::h3 or self::h2][1] | //button[contains(@class,"card")][contains(.,"joie")]');
+      await click(button("Écouter"));
+      report.horsLigne.son = await wait(heard, 30);
+      await sleep(5000);
+      const t = await read();
+      Object.assign(report.horsLigne, { clics: t.clicks, crete: +t.peak.toFixed(3), avertissements: await run(`async () => [...document.querySelectorAll(".message, .sound-note")].map((e) => e.textContent)`), erreurs: await run("async () => window.__err") });
+    } catch (e) {
+      report.horsLigne = { ...report.horsLigne, echec: e.message.slice(0, 400) };
+      process.exitCode = 1;
+    }
+  }
 
   await call("POST", `${session}/url`, { url: DEV });
   const got = await run(renderCode, phrases);

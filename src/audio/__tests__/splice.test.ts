@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryPoint, fades, localLevel, phaseShift, type Spot } from "../splice";
+import { entryPoint, fades, heardEnd, heardStart, localLevel, loudest, phaseShift, type Spot } from "../splice";
 
 const RATE = 44100;
 const sine = (hz: number, phase: number) => Float32Array.from({ length: RATE }, (_, i) => Math.sin(2 * Math.PI * hz * (i / RATE) + phase));
@@ -53,4 +53,32 @@ it("volume local", () => {
   const levels = Float32Array.from({ length: 100 }, (_, i) => (i < 50 ? 1 : 2));
   expect(localLevel(levels, 0.01, 0.2)).toBeCloseTo(1);
   expect(localLevel(levels, 0.01, 0.8)).toBeCloseTo(2);
+});
+
+describe("départ et fin entendus d'une note tenue", () => {
+  const STEP = 0.01;
+  /** Volume qui monte en ligne droite de `a` à `b`, reste à 1, puis redescend de `c` à `d`. */
+  const shape = (a: number, b: number, c: number, d: number) =>
+    Float32Array.from({ length: 200 }, (_, i) => {
+      const t = (i + 0.5) * STEP;
+      return Math.max(0, Math.min(1, (t - a) / (b - a), (d - t) / (d - c)));
+    });
+  it("place le départ à la moitié du volume réellement joué, pas du volume moyen de la prise", () => {
+    const levels = shape(0.1, 0.2, 1, 1.2);
+    expect(heardStart(levels, STEP, 0.17, 1)).toBeCloseTo(0.15, 2);
+    expect(heardStart(levels, STEP, 0.15, 0.6)).toBeCloseTo(0.13, 2);
+  });
+  it("garde le repère de la prise quand le son n'atteint jamais la référence", () => {
+    expect(heardStart(new Float32Array(200), STEP, 0.15, 1)).toBe(0.15);
+  });
+  it("place la fin à la moitié du volume d'entrée, ou du plus fort de la note", () => {
+    const levels = shape(0.1, 0.2, 1, 1.2);
+    expect(heardEnd(levels, STEP, 0.7, 1.14, 0.2)).toBeCloseTo(1.1, 1);
+    expect(heardEnd(levels, STEP, 0.7, 1.1, 0.2, 1.6)).toBeLessThan(heardEnd(levels, STEP, 0.7, 1.1, 0.2));
+  });
+  it("trouve le plus fort moment d'un passage", () => {
+    const levels = shape(0.1, 0.2, 1, 1.2);
+    expect(loudest(levels, STEP, 0.1, 0.4)).toBeCloseTo(1);
+    expect(loudest(levels, STEP, 0.1, 0.15)).toBeLessThan(0.55);
+  });
 });

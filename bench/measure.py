@@ -25,6 +25,10 @@ name = lambda m: ["Do", "Do♯", "Ré", "Mi♭", "Mi", "Fa", "Fa♯", "Sol", "So
 def load(folder: str, part: str):
     x = np.fromfile(f"{folder}/{part}.f32", np.float32).reshape(-1, 2).astype(np.float64)
     meta = json.loads(Path(f"{folder}/{part}.json").read_text())
+    # une note muette passerait pour parfaite (ni creux, ni bosse, ni clic)
+    silent = [n for n in meta["notes"] if db(rms(seg(x, meta["lead"] + n["start"], meta["lead"] + n["start"] + n["duration"]))) < -60]
+    if silent:
+        sys.exit(f"{folder}/{part} : {len(silent)} notes muettes, mesure impossible")
     return x, meta["notes"], meta["lead"]
 
 
@@ -220,7 +224,8 @@ def measure(folder: str) -> dict:
         vib.append({"midi": n["midi"], "v": n["velocity"], **vibrato(seg(x, a + 0.4, a + 3.4), n["midi"])})
         e2 = db(env(seg(x, a + 3.4, a + 5)))
         q = np.flatnonzero(e2 > e2[:50].mean() - 6)[-1]
-        fall.append(float((np.argmax(e2[q:] < e2[:50].mean() - 26)) * 2))
+        quiet = e2[q:] < e2[:50].mean() - 26
+        fall.append(float(np.argmax(quiet) * 2) if quiet.any() else float("nan"))
     # témoin : la même mesure au milieu de notes tenues, sans aucune liaison
     for key, soft in (("temoin droit", True), ("temoin vibre", False)):
         d = [slur(x, lead + n["start"] + t) for n in notes if (n["velocity"] < 0.5) == soft for t in np.arange(0.8, 3.2, 0.17)]
