@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 /**
  * Partitions du banc de mesure : les mêmes notes pour toutes les versions du moteur.
  * Temps en secondes, vélocités 0–1 : celles que l'application donne aux nuances écrites.
@@ -65,4 +67,38 @@ export const PHRASES = {
     line(all([79, 78, 79, 81, 79, 74], 0.5), { bpm: 76, v: DYN.p, gate: 0.5 }),
     line(chant.slice(11), { bpm: 76, legato: true, v: (x) => DYN.mf + (DYN.f - DYN.mf) * Math.sin(Math.PI * x) }),
   ),
+};
+
+const pairs = (list, v) => list.flatMap(([a, b], i) => [n(a, i * 1.7, 0.7, v, { slurred: true }), n(b, i * 1.7 + 0.7, 0.8, v)]);
+const rest = (part, seconds, at) => part.map((x) => ({ ...x, start: x.start + at + seconds }));
+const after = (...parts) => {
+  // comme join, avec une respiration entre les parties
+  let out = [];
+  for (const p of parts) {
+    const last = out[out.length - 1];
+    out = [...out, ...(last ? rest(p, 0.5, last.start + last.duration) : p)];
+  }
+  return out;
+};
+// « Amazing Grace » (1779–1835, domaine public) : mélodie que chacun a déjà entendue jouée par un musicien
+const GRACE = [[[69, 1], [74, 2], [78, 0.5], [74, 0.5], [78, 2], [76, 1], [74, 2], [71, 1], [69, 2]], [[69, 1], [74, 2], [78, 0.5], [74, 0.5], [78, 2], [76, 1], [81, 4]]];
+const swell = (a, b) => (x) => a + (b - a) * Math.sin(Math.PI * Math.min(1, x * 0.75));
+
+/**
+ * Extraits du test d'écoute. `morceaux` : notes exactes que l'application envoie au moteur pour des
+ * partitions du catalogue (captées par `capter.mjs`). Les autres sont construits pour faire entendre les
+ * défauts relevés dans RESULTATS.md (`couverture.py` vérifie qu'ils y sont tous).
+ */
+export const LISTENING = {
+  ...JSON.parse(readFileSync(new URL("ecoute-morceaux.json", import.meta.url), "utf8")),
+  grace: after(...GRACE.map((p) => line(p, { bpm: 88, legato: true, v: swell(DYN.mp, DYN.f) }))),
+  nuances: after(...[DYN.p, DYN.mf, DYN.f].map((v) => line([[74, 1], [76, 1], [79, 1], [78, 1], [74, 2]], { bpm: 88, legato: true, v }))),
+  aigu: after(...[DYN.p, DYN.f].map((v) => line([[84, 1], [88, 1], [91, 1], [93, 1], [91, 1], [88, 2]], { bpm: 88, legato: true, v }))),
+  grave: after(line([[60, 2], [64, 2]], { bpm: 80, v: DYN.p }), line([[60, 2]], { bpm: 80, v: DYN.f }), line([[60, 1], [61, 1], [62, 1], [63, 1], [64, 2]], { bpm: 80, legato: true })),
+  tenues: after(line([[69, 3]], { bpm: 60, v: DYN.mp }), line([[74, 3]], { bpm: 60, v: DYN.mf }), line([[79, 3]], { bpm: 60, v: DYN.f }), line([[84, 3]], { bpm: 60, v: DYN.mf })),
+  // le moteur alterne ses prises : cet ordre retombe sur celles des défauts relevés
+  "liaisons-medium": pairs([[62, 65], [64, 62], [69, 71], [62, 63], [74, 62], [74, 75]], DYN.mf),
+  "liaisons-aigu": pairs([[86, 74], [79, 91], [79, 86], [86, 84], [88, 84], [84, 87], [84, 93], [91, 84], [96, 84]], DYN.mf),
+  detachees: after(line(all([72, 75, 78, 81, 78, 75], 0.5), { bpm: 75, v: DYN.p, gate: 0.5 }), line(all([64, 67, 70, 76, 82, 88], 0.5), { bpm: 75, v: DYN.mf, gate: 0.5 }), line(all([80, 77, 74, 71, 68], 0.5), { bpm: 75, v: DYN.f, gate: 0.5 })),
+  gamme: line(all(major(60, 77), 1), { bpm: 90, legato: true }),
 };

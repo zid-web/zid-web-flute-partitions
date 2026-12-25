@@ -21,8 +21,15 @@
   fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 0.8rem 0; }
   legend { float: left; width: 100%; padding: 0 0 0.4rem; }
   .choice { clear: both; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; }
-  .marks { grid-template-columns: repeat(5, 1fr); }
-  .marks button { padding: 0; }
+  .rate { clear: both; display: grid; grid-template-columns: 5.2rem repeat(5, 1fr); gap: 0.4rem; align-items: center; margin-top: 0.4rem; }
+  .rate button { padding: 0; }
+  .ends { display: flex; justify-content: space-between; padding-left: 5.6rem; }
+  .tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0.8rem; }
+  .tags button { font-size: 0.92rem; padding: 0 0.7rem; }
+  details { border-top: 1px solid var(--line); padding: 0.8rem 0; }
+  summary { cursor: pointer; min-height: 32px; }
+  select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; width: 100%; padding: 0 0.6rem; }
+  label { display: block; margin: 0.8rem 0; }
   textarea { box-sizing: border-box; width: 100%; min-height: 4rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; }
   progress { width: 100%; accent-color: var(--on); }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
@@ -31,89 +38,126 @@
 </style>
 <main id="app"></main>
 <script>
-  const SOUNDS = /*SONS*/{};
-  const QUESTIONS = [["timbre", "Timbre : lequel est le plus réaliste ?"], ["attaques", "Attaques : où les débuts de note sont-ils les plus naturels ?"], ["liaisons", "Liaisons : où passe-t-on le mieux d'une note à l'autre ?"], ["nuances", "Nuances : où sont-elles les plus crédibles ?"]];
-  const MARKS = [["note1", "Extrait 1 : impression d'entendre un vrai flûtiste"], ["note2", "Extrait 2 : impression d'entendre un vrai flûtiste"]];
-  const NAMES = { A: "ancien moteur", B: "version 0.8.0", C: "version 0.9.0" };
+  const DATA = /*DONNEES*/null;
+  const CRITERIA = {
+    timbre: ["Timbre : le son lui-même", "artificiel", "vraie flûte"],
+    attaques: ["Attaques : le début des notes", "mécanique", "naturel"],
+    liaisons: ["Liaisons : le passage d'une note à l'autre", "collé, coupé", "fluide"],
+    vibrato: ["Vibrato : l'ondulation des notes longues", "artificiel ou absent", "vivant"],
+    nuance_p: ["Nuance piano (doux)", "peu crédible", "crédible"],
+    nuance_mf: ["Nuance mezzo-forte (moyen)", "peu crédible", "crédible"],
+    nuance_f: ["Nuance forte (fort)", "peu crédible", "crédible"],
+    global: ["Au total : est-ce un flûtiste qui joue ?", "sûrement un ordinateur", "sûrement un flûtiste"],
+  };
+  const TELLS = { timbre: "le son", attaques: "les débuts de note", liaisons: "les passages entre notes", vibrato: "le vibrato", nuances: "les nuances", souffle: "pas de respiration", rythme: "un rythme trop régulier", pareilles: "des notes toutes pareilles", phrase: "une phrase sans intention" };
   const app = document.getElementById("app");
   const shuffle = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
-  const pairs = shuffle(Object.keys(SOUNDS).flatMap((phrase) => [["A", "C"], ["B", "C"]].map((p) => ({ phrase, sides: shuffle([...p]) }))));
-  const results = [];
-  let at = 0, audio = null;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const SAVE = "ecoute-" + DATA.test;
+  let state = null, audio = null;
   function stop() { if (audio) audio.pause(); audio = null; }
+  // les réponses survivent à une page rechargée ; sans stockage, le test marche quand même
+  const save = () => { try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch {} };
+  const load = () => { try { return JSON.parse(localStorage.getItem(SAVE)); } catch { return null; } };
+
+  /** Ordre tiré au hasard pour chaque personne, sans deux fois la même musique de suite. */
+  function draw() {
+    let order = DATA.paires.map((_, i) => i);
+    for (let tries = 0; tries < 2000; tries++) {
+      shuffle(order);
+      if (order.every((p, i) => !i || DATA.paires[p].groupe !== DATA.paires[order[i - 1]].groupe)) break;
+    }
+    return order.map((pair) => ({ pair, sides: shuffle([0, 1]) }));
+  }
 
   function intro() {
+    const kept = load();
+    const who = el("select", {}, ...[["", "Choisir…"], ["flutiste", "Je joue de la flûte"], ["musicien", "Je joue d'un autre instrument"], ["autre", "Je ne joue pas d'instrument"]].map(([value, textContent]) => el("option", { value, textContent })));
+    const gear = el("select", {}, ...[["", "Choisir…"], ["casque", "Casque ou écouteurs"], ["enceintes", "Enceintes"], ["appareil", "Haut-parleur du téléphone ou de l'ordinateur"]].map(([value, textContent]) => el("option", { value, textContent })));
+    const go = el("button", { className: "main", textContent: "Commencer", disabled: true });
+    who.onchange = gear.onchange = () => (go.disabled = !who.value || !gear.value);
+    go.onclick = () => { state = { person: Math.random().toString(36).slice(2, 8), who: who.value, gear: gear.value, order: draw(), at: 0, rows: [] }; save(); question(); };
     app.replaceChildren(
-      el("h1", { textContent: "Quelle flûte sonne le plus vrai ?" }),
-      el("p", { textContent: `Vous allez comparer ${pairs.length} paires d'extraits. Dans chaque paire, la même musique est jouée deux fois, au même volume, par deux versions différentes.` }),
-      el("p", { textContent: "Mettez un casque ou de bonnes enceintes. Réécoutez autant que vous voulez. Jugez chaque critère séparément. Si vous n'entendez pas de différence, choisissez « Pareil » : c'est une réponse utile." }),
-      el("p", { className: "soft", textContent: "Vos réponses restent sur cette page. À la fin, vous les copiez ou les téléchargez pour les rendre." }),
-      el("button", { className: "main", textContent: "Commencer", onclick: question }),
+      el("h1", { textContent: "Est-ce un flûtiste qui joue ?" }),
+      el("p", { textContent: `Vous allez entendre ${DATA.paires.length} paires d'extraits de flûte, au même volume. Il faut environ 25 minutes ; vous pouvez vous arrêter et reprendre plus tard sur le même appareil.` }),
+      el("p", { textContent: "Notez chaque extrait pour lui-même, de 1 à 5. Deux extraits peuvent avoir la même note. On ne vous dit pas d'où vient chaque extrait. Il n'y a pas de bonne réponse : une mauvaise note est aussi utile qu'une bonne." }),
+      el("p", { textContent: "Mettez un casque si possible, réglez le volume au premier extrait, puis n'y touchez plus. Réécoutez autant que vous voulez." }),
+      el("label", {}, "Votre pratique", who),
+      el("label", {}, "Vous écoutez avec", gear),
+      el("p", { className: "soft", textContent: "Aucun nom n'est demandé. Vos réponses restent sur cette page ; à la fin, vous téléchargez un fichier à rendre." }),
+      el("div", { className: "row" }, go, ...(kept && kept.at < DATA.paires.length ? [el("button", { textContent: `Reprendre à la paire ${kept.at + 1}`, onclick: () => { state = kept; question(); } })] : [])),
     );
   }
 
   function question() {
     stop();
-    if (at >= pairs.length) return end();
-    const { phrase, sides } = pairs[at];
-    const answer = {}, heard = new Set();
-    const next = el("button", { className: "main", textContent: at === pairs.length - 1 ? "Voir les résultats" : "Paire suivante", disabled: true });
-    const check = () => (next.disabled = heard.size < 2 || [...QUESTIONS, ...MARKS].some(([k]) => !(k in answer)));
-    const plays = sides.map((key, i) => el("button", { textContent: `▶ Extrait ${i + 1}` }));
+    if (state.at >= state.order.length) return end();
+    const { pair, sides } = state.order[state.at];
+    const { titre, criteres, sons } = DATA.paires[pair];
+    const clips = sides.map((s) => sons[s]);
+    const answers = [{}, {}], tells = [new Set(), new Set()], heard = new Set();
+    const asked = [...criteres, "global"];
+    const next = el("button", { className: "main", textContent: state.at === state.order.length - 1 ? "Terminer" : "Paire suivante", disabled: true });
+    const check = () => (next.disabled = heard.size < 2 || answers.some((a) => asked.some((k) => !(k in a))));
+    const plays = clips.map((_, i) => el("button", { textContent: `▶ Extrait ${i + 1}` }));
+    const quiet = () => plays.forEach((p, k) => { p.setAttribute("aria-pressed", "false"); p.textContent = `▶ Extrait ${k + 1}`; });
     plays.forEach((b, i) => (b.onclick = () => {
       const again = b.getAttribute("aria-pressed") === "true";
       stop();
-      plays.forEach((p, k) => { p.setAttribute("aria-pressed", "false"); p.textContent = `▶ Extrait ${k + 1}`; });
+      quiet();
       if (again) return;
-      audio = new Audio("data:audio/mpeg;base64," + SOUNDS[phrase][sides[i]]);
-      audio.onended = () => { b.setAttribute("aria-pressed", "false"); b.textContent = `▶ Extrait ${i + 1}`; };
-      audio.play().catch(() => {}); // interrompu par un autre extrait
-      heard.add(i); check();
+      audio = new Audio("data:audio/mpeg;base64," + DATA.sons[clips[i][1]]);
+      // compté comme entendu seulement s'il a été écouté jusqu'au bout au moins une fois
+      audio.onended = () => { heard.add(i); check(); quiet(); };
+      audio.play().catch(() => {}); // interrompu par l'autre extrait
       b.setAttribute("aria-pressed", "true"); b.textContent = `■ Extrait ${i + 1}`;
     }));
-    const fields = QUESTIONS.map(([k, label]) => {
-      const buttons = [["Extrait 1", sides[0]], ["Pareil", "="], ["Extrait 2", sides[1]]].map(([t, v]) => {
+    const fields = asked.map((k) => {
+      const [label, low, high] = CRITERIA[k];
+      const rows = [0, 1].map((i) => {
+        const buttons = [1, 2, 3, 4, 5].map((v) => {
+          const b = el("button", { textContent: v });
+          b.setAttribute("aria-pressed", "false");
+          b.setAttribute("aria-label", `Extrait ${i + 1}, ${v} sur 5`);
+          b.onclick = () => { answers[i][k] = v; buttons.forEach((o) => o.setAttribute("aria-pressed", String(o === b))); check(); };
+          return b;
+        });
+        return el("div", { className: "rate" }, el("span", { textContent: `Extrait ${i + 1}` }), ...buttons);
+      });
+      return el("fieldset", {}, el("legend", { textContent: label }), ...rows, el("div", { className: "ends soft" }, el("span", { textContent: "1 " + low }), el("span", { textContent: high + " 5" })));
+    });
+    const why = el("details", {}, el("summary", { textContent: "Qu'est-ce qui ne sonne pas naturel ? (facultatif)" }), ...[0, 1].flatMap((i) => [
+      el("div", { className: "soft", textContent: `Extrait ${i + 1}` }),
+      el("div", { className: "tags" }, ...Object.entries(TELLS).map(([k, t]) => {
         const b = el("button", { textContent: t });
         b.setAttribute("aria-pressed", "false");
-        b.onclick = () => { answer[k] = v; buttons.forEach((o) => o.setAttribute("aria-pressed", String(o === b))); check(); };
+        b.onclick = () => { const on = !tells[i].has(k); on ? tells[i].add(k) : tells[i].delete(k); b.setAttribute("aria-pressed", String(on)); };
         return b;
-      });
-      return el("fieldset", {}, el("legend", { textContent: label }), el("div", { className: "choice" }, ...buttons));
-    });
-    const marks = MARKS.map(([k, label]) => {
-      const buttons = [1, 2, 3, 4, 5].map((v) => {
-        const b = el("button", { textContent: v });
-        b.setAttribute("aria-pressed", "false");
-        b.onclick = () => { answer[k] = v; buttons.forEach((o) => o.setAttribute("aria-pressed", String(o === b))); check(); };
-        return b;
-      });
-      return el("fieldset", {}, el("legend", { textContent: label }), el("div", { className: "choice marks" }, ...buttons), el("span", { className: "soft", textContent: "1 = pas du tout, 5 = tout à fait" }));
-    });
+      })),
+    ]));
     const comment = el("textarea", { placeholder: "Facultatif : ce que vous avez remarqué" });
     comment.setAttribute("aria-label", "Commentaire");
-    next.onclick = () => { results.push({ phrase, extrait1: sides[0], extrait2: sides[1], ...answer, commentaire: comment.value.trim() }); at++; question(); scrollTo(0, 0); };
-    app.replaceChildren(el("h1", { textContent: `Paire ${at + 1} sur ${pairs.length}` }), el("progress", { max: pairs.length, value: at }), el("div", { className: "play" }, ...plays), ...fields, ...marks, comment, el("div", { className: "row" }, next));
+    next.onclick = () => {
+      clips.forEach(([code], i) => state.rows.push({ paire: state.at + 1, position: i + 1, code, ...answers[i], indices: [...tells[i]].join(" "), commentaire: i ? "" : comment.value.trim() }));
+      state.at++; save(); question(); scrollTo(0, 0);
+    };
+    app.replaceChildren(el("h1", { textContent: `Paire ${state.at + 1} sur ${state.order.length}` }), el("progress", { max: state.order.length, value: state.at }), el("p", { textContent: titre }), el("div", { className: "play" }, ...plays), el("p", { className: "soft", textContent: "Écoutez chaque extrait en entier au moins une fois." }), ...fields, why, comment, el("div", { className: "row" }, next));
   }
 
   function csv() {
-    const cols = ["phrase", "extrait1", "extrait2", ...QUESTIONS.map(([k]) => k), "note1", "note2", "commentaire"];
-    const q = (v) => `"${String(v).replaceAll('"', '""')}"`;
-    return [cols.join(";"), ...results.map((r) => cols.map((c) => q(r[c])).join(";"))].join("\n");
+    const cols = ["test", "personne", "pratique", "ecoute", "paire", "position", "code", ...Object.keys(CRITERIA), "indices", "commentaire"];
+    const q = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+    const all = { test: DATA.test, personne: state.person, pratique: state.who, ecoute: state.gear };
+    return [cols.join(";"), ...state.rows.map((r) => cols.map((c) => q({ ...all, ...r }[c])).join(";"))].join("\n");
   }
   function end() {
-    const score = (k, a, b) => { const l = results.filter((r) => [r.extrait1, r.extrait2].includes(a)); const n = (v) => l.filter((r) => r[k] === v).length; return [n(b), n("="), n(a)]; };
-    const table = (a) => el("table", {}, el("tr", {}, ...["", "0.9.0", "pareil", a === "A" ? "ancien" : "0.8.0"].map((t) => el("th", { textContent: t }))), ...QUESTIONS.map(([k]) => el("tr", {}, el("th", { textContent: k }), ...score(k, a, "C").map((n) => el("td", { textContent: n })))));
-    const mean = (v) => { const l = results.flatMap((r) => [[r.extrait1, r.note1], [r.extrait2, r.note2]]).filter(([x]) => x === v).map(([, n]) => n); return (l.reduce((a, b) => a + b, 0) / l.length).toFixed(1).replace(".", ","); };
     const done = el("span", { className: "soft" });
     app.replaceChildren(
-      el("h1", { textContent: "Merci. Voici ce que vous avez choisi" }),
-      el("p", { textContent: "Version 0.9.0 contre l'ancien moteur :" }), table("A"),
-      el("p", { textContent: "Version 0.9.0 contre la version 0.8.0 :" }), table("B"),
-      el("p", { textContent: `Impression d'entendre un vrai flûtiste, sur 5 : 0.9.0 ${mean("C")}, 0.8.0 ${mean("B")}, ancien moteur ${mean("A")}.` }),
-      el("p", { className: "soft", textContent: "Ce sont les réponses d'une seule personne : elles ne permettent pas de conclure. Il en faut au moins dix, réunies avec bench/depouillement.py." }),
+      el("h1", { textContent: "Merci, c'est terminé" }),
+      el("p", { textContent: "Téléchargez vos réponses et rendez le fichier à la personne qui vous a confié ce test." }),
+      el("p", { className: "soft", textContent: "La page ne dit pas quelles versions vous avez entendues, pour ne pas influencer les personnes suivantes." }),
       el("div", { className: "row" },
-        el("button", { className: "main", textContent: "Télécharger mes réponses", onclick: () => { const a = el("a", { href: URL.createObjectURL(new Blob(["\ufeff" + csv()], { type: "text/csv" })), download: `ecoute-${Date.now()}.csv` }); a.click(); } }),
+        el("button", { className: "main", textContent: "Télécharger mes réponses", onclick: () => { const a = el("a", { href: URL.createObjectURL(new Blob(["\ufeff" + csv()], { type: "text/csv" })), download: `ecoute-${DATA.test}-${state.person}.csv` }); a.click(); } }),
         el("button", { textContent: "Copier mes réponses", onclick: () => navigator.clipboard.writeText(csv()).then(() => (done.textContent = "Copié."), () => (done.textContent = "Copie refusée : utilisez le téléchargement.")) }), done),
     );
   }

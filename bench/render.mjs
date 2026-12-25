@@ -1,17 +1,17 @@
 /**
  * Rend les partitions du banc avec un moteur, dans un vrai navigateur, par les classes de « Écouter ».
  *   npx vite --port 5173            (version à mesurer)
- *   node bench/render.mjs http://localhost:5173/ B sortie/ [mesures|phrases|tout]
+ *   node bench/render.mjs http://localhost:5173/ B sortie/ [mesures|phrases|tout|ecoute]
  * Sortie : <nom>.f32 (stéréo entrelacée, 44,1 kHz, 32 bits flottants : l'écrêtage reste visible) et
  * <nom>.json (notes demandées, prises jouées).
  */
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { MEASURES, PHRASES } from "./corpus.mjs";
+import { LISTENING, MEASURES, PHRASES } from "./corpus.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const [url, engine, out, which = "tout"] = process.argv.slice(2);
-const sets = { ...(which !== "phrases" ? MEASURES : {}), ...(which !== "mesures" ? PHRASES : {}) };
+const sets = which === "ecoute" ? LISTENING : { ...(which !== "phrases" ? MEASURES : {}), ...(which !== "mesures" ? PHRASES : {}) };
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 await Promise.all(

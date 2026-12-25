@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Extraits à écouter et test à l'aveugle, à partir des rendus de `render.mjs phrases`.
+"""Extraits à écouter (versions nommées), à partir des rendus de `render.mjs phrases`.
 
   python3 bench/livraison.py rendus/A rendus/B rendus/C sortie/
 
 Écrit les WAV (24 bits, même volume perçu : filtre K de la norme UIT-R BS.1770), un spectrogramme par
-phrase, les mesures par phrase et `ecoute-a-l-aveugle.html` (autonome : sons intégrés, rien n'est envoyé).
+phrase et les mesures par phrase. Le test à l'aveugle est fait par `ecoute.py`.
 """
-import base64
 import json
 import subprocess
 import sys
@@ -50,7 +49,7 @@ def flux(x: np.ndarray) -> np.ndarray:
 def one(job):
     name, folders, out = job
     fig, axes = plt.subplots(3, 1, figsize=(13, 8), sharex=True, constrained_layout=True)
-    rows, sounds = {}, {}
+    rows = {}
     for ax, (key, folder) in zip(axes, folders.items()):
         x, notes, _ = M.load(folder, name)
         y = x * 10 ** ((LOUDNESS - loudness(x)) / 20)
@@ -59,8 +58,6 @@ def one(job):
         wavfile.write(wav, M.R, (np.clip(y, -1, 1) * (2**31 - 1)).astype(np.int32) & ~255)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "pcm_s24le", wav.with_suffix(".tmp.wav")], check=True)
         wav.with_suffix(".tmp.wav").replace(wav)
-        mp3 = subprocess.run(["ffmpeg", "-v", "error", "-i", wav, "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", "-"], check=True, capture_output=True).stdout
-        sounds[key] = base64.b64encode(mp3).decode()
         fl = flux(x)
         rows[key] = {"crete": float(np.abs(x).max()), "clics": len(M.clicks(x)), "flux median": float(np.median(fl)), "flux 95 %": float(np.percentile(fl, 95)), "volume LUFS": loudness(x)}
         f, t, s = spectrogram(y[:, 0], M.R, nperseg=2048, noverlap=1024)
@@ -72,7 +69,7 @@ def one(job):
     fig.suptitle(f"{name} — voie gauche, même volume perçu", fontsize=12)
     fig.savefig(out / "spectrogrammes" / f"{name}.png", dpi=100)
     plt.close(fig)
-    return name, rows, sounds
+    return name, rows
 
 
 def main() -> None:
@@ -84,13 +81,11 @@ def main() -> None:
     by = dict(zip("ABC", folders))
     with ProcessPoolExecutor(3) as pool:
         res = list(pool.map(one, [(n, by, out) for n in names]))
-    rows = {n: r for n, r, _ in res}
+    rows = {n: r for n, r in res}
     (out / "mesures-phrases.json").write_text(json.dumps(rows, indent=1))
     print("phrase".ljust(28), *(f"{k} clics  crête  flux méd/95 %".rjust(34) for k in "ABC"))
     for n, r in rows.items():
         print(n.ljust(28), *(f"{r[k]['clics']:3d}   {r[k]['crete']:.2f}   {r[k]['flux median']:.3f} / {r[k]['flux 95 %']:.3f}".rjust(34) for k in "ABC"))
-    page = Path(__file__).with_name("ecoute.html").read_text()
-    (out / "ecoute-a-l-aveugle.html").write_text(page.replace("/*SONS*/{}", json.dumps({n: s for n, _, s in res})))
 
 
 if __name__ == "__main__":

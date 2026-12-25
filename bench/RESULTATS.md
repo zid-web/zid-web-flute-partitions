@@ -153,6 +153,6 @@ GitHub n'a pas de haut-parleur : le signal est mesuré, pas écouté.
 
 ## Niveau 3 : musical
 
-**Non évalué.** Aucune mesure ne le remplace. `livraison.py` produit le test à l'aveugle (20 paires ; timbre, attaques,
-liaisons et nuances jugés séparément, impression d'entendre un vrai flûtiste notée de 1 à 5). `depouillement.py` réunit
-les réponses et refuse de conclure sous 10 personnes ou si la préférence est fragile. Aucune réponse n'a encore été recueillie.
+**Non évalué** : aucune réponse n'a encore été recueillie, et aucune mesure ne la remplace. Le test d'écoute
+(`ecoute.py`, `ecoute.html`, `depouillement.py`), sa couverture des défauts ci-dessus (`couverture.py`) et le bilan en
+trois parties sont dans `RAPPORT.md`.
