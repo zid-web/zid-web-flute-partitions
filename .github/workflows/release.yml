@@ -22,12 +22,62 @@ on:
         type: choice
         options: [macos-latest, macos-15-intel]
         default: macos-latest
+      essai:
+        description: "Essai seulement : Safari et l'application Mac sont testés, rien n'est publié"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  # Vrai Safari (safaridriver) puis vraie application Mac : ouverte, pilotée, capture d'écran.
+  essai-mac:
+    if: inputs.essai
+    runs-on: ${{ inputs.machine_mac }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run build
+      - name: Safari
+        id: safari
+        continue-on-error: true
+        run: |
+          mkdir -p essai
+          node node_modules/vite/bin/vite.js preview --port 5190 > essai/preview.log 2>&1 &
+          serveur=$!
+          npx vite --port 5181 > essai/vite.log 2>&1 &
+          sudo safaridriver --enable
+          sleep 5
+          set -o pipefail
+          SERVEUR=$serveur node bench/navigateurs.mjs safari 2>&1 | tee essai/safari.txt
+      - name: Application Mac
+        run: |
+          set -o pipefail
+          node bench/preparer-essai.mjs
+          npx tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          bash bench/essai-mac.sh src-tauri/target/release/bundle/macos/*.app 2>&1 | tee essai/application.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: essai-mac
+          path: essai
+      - name: Bilan (l'essai de Safari n'arrête pas celui de l'application, mais compte)
+        if: steps.safari.outcome == 'failure'
+        run: echo "Safari a échoué, voir l'étape Safari" && exit 1
+
   desktop:
+    if: ${{ !inputs.essai }}
     strategy:
       fail-fast: false
       matrix:
@@ -102,7 +152,7 @@ jobs:
           args: ${{ matrix.args }}
 
   android:
-    if: inputs.plateformes != 'mac'
+    if: inputs.plateformes != 'mac' && !inputs.essai
     runs-on: ubuntu-latest
     env:
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE != '' }}
@@ -160,7 +210,7 @@ jobs:
 
   ios:
     # iOS exige un compte Apple Developer : le job ne tourne que si l'équipe est configurée.
-    if: vars.APPLE_DEVELOPMENT_TEAM != '' && inputs.plateformes != 'mac'
+    if: vars.APPLE_DEVELOPMENT_TEAM != '' && inputs.plateformes != 'mac' && !inputs.essai
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

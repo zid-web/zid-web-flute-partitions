@@ -192,6 +192,9 @@ export interface NoteDiagnostic {
   peak?: number;
   gainDb?: number;
   noiseDb?: number;
+  /** Banque multi-échantillonnée : prise jouée et son vibrato, en clair. */
+  source?: string;
+  vibrato?: string;
 }
 
 /**
@@ -203,11 +206,18 @@ export function setDiagnosticListener(listener: ((d: NoteDiagnostic) => void) | 
   diagnosticListener = listener;
 }
 
+/** Annonce une note programmée à l'écran de diagnostic (moteur multi-échantillonné, `src/audio/`). */
+export function emitDiagnostic(d: () => NoteDiagnostic): void {
+  diagnosticListener?.(d());
+}
+
 /** Ligne lisible du diagnostic (écran et console). */
 export function describeNote(d: NoteDiagnostic): string {
   const semitones = 12 * Math.log2(d.ratio);
   const shift = Math.abs(semitones) < 0.05 ? "sans transposition" : `×${d.ratio.toFixed(3)} (${semitones > 0 ? "+" : ""}${semitones.toFixed(1)} ½ ton)`;
-  const source = d.mine
+  const source = d.source
+    ? d.source
+    : d.mine
     ? `Ma flûte ${midiToName(d.sample)} ${d.dynamic ?? "mf"} prise ${d.slot ?? 1}`
     : `référence ${midiToName(d.sample)}`;
   return [
@@ -216,7 +226,7 @@ export function describeNote(d: NoteDiagnostic): string {
     `vélocité ${Math.round(d.velocity)}`,
     `${d.duration.toFixed(2)} s`,
     `boucle ${d.loop ? "oui" : "non"}`,
-    d.synthVibrato ? "vibrato de synthèse (superposé)" : d.mine ? "vibrato naturel (tel quel)" : "vibrato enregistré (retardé)",
+    d.vibrato ? d.vibrato : d.synthVibrato ? "vibrato de synthèse (superposé)" : d.mine ? "vibrato naturel (tel quel)" : "vibrato enregistré (retardé)",
     ...(d.peak !== undefined ? [`pic ${d.peak.toFixed(2).replace(".", ",")}`] : []),
     ...(d.gainDb !== undefined ? [`égalisée ${d.gainDb >= 0 ? "+" : ""}${d.gainDb.toFixed(1).replace(".", ",")} dB`] : []),
     ...(d.noiseDb !== undefined
@@ -691,7 +701,7 @@ function whiteNoise(ctx: BaseAudioContext, seconds: number): AudioBuffer {
 }
 
 /** Réponse impulsionnelle de petite salle, générée (pas de fichier à embarquer). */
-function roomImpulse(ctx: BaseAudioContext, seconds: number): AudioBuffer {
+export function roomImpulse(ctx: BaseAudioContext, seconds: number): AudioBuffer {
   const rate = ctx.sampleRate;
   const b = ctx.createBuffer(2, Math.floor(rate * seconds), rate);
   for (let ch = 0; ch < 2; ch++) {

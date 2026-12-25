@@ -30,6 +30,7 @@ import {
 } from "../lib/roomImpulse";
 import { requestPersistentStorage } from "../lib/userScores";
 import { Fingering } from "./Fingering";
+import { FluteBank } from "./FluteBank";
 
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
 
@@ -287,6 +288,8 @@ export function MyFlute({ onBack, onBackup, onRestore }: Props) {
         )}
         {error && <p className="message error">{error}</p>}
       </section>
+
+      <FluteBank />
 
       <ul className="cards take-list">
         {TARGET_NOTES.map((midi) => {
