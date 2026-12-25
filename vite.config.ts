@@ -30,7 +30,7 @@ export default defineConfig({
           {
             urlPattern: /\/samples\/flute-vsco\/.*\.flac$/,
             handler: "CacheFirst",
-            options: { cacheName: "flute-prises-v1", cacheableResponse: { statuses: [200] } },
+            options: { cacheName: "flute-prises-v2", cacheableResponse: { statuses: [200] } },
           },
         ],
       },

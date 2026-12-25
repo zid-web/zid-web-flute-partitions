@@ -3,17 +3,23 @@
  * worker, fichiers de l'application ou import de l'utilisateur), décodée une seule fois et gardée tant
  * que la mémoire le permet. Rien n'est chargé à l'ouverture de l'application.
  */
-import { type FluteTake, type VscoRow, vscoTakes } from "./fluteLibrary";
+import { type Bank, type FluteTake, type VscoRow, vscoTakes } from "./fluteLibrary";
 import { philharmoniaTakes, readPhilharmoniaTake } from "./philharmonia";
-import { measureTake } from "./takeAnalysis";
+import { envelope, harmonicEnergies, measureTake, TARGET_RMS } from "./takeAnalysis";
 
 export interface LoadedTake {
   take: FluteTake;
   buffer: AudioBuffer;
-  /** Début du son dans l'enregistrement (s) et gain d'égalisation. */
-  onset: number;
+  /** Gain d'égalisation. */
   gain: number;
+  /** Volume toutes les 10 ms, relatif au volume moyen de la prise. */
+  levels: Float32Array;
+  /** Énergie des harmoniques (deux voies réunies). */
+  harmonics: Float32Array;
 }
+
+/** Pas des volumes de `LoadedTake.levels` (s). */
+export const LEVEL_STEP = 0.01;
 
 /** Mémoire de son décodé au-delà de laquelle les prises inutilisées sont libérées. */
 export const MEMORY_LIMIT = 96 * 1024 * 1024;
@@ -27,6 +33,18 @@ export async function vscoRows(baseUrl?: string): Promise<VscoRow[]> {
   return (await res.json()) as VscoRow[];
 }
 
+/** Volume des voies réunies, relatif à `reference`. */
+function levelsOf(buffer: AudioBuffer, reference: number): Float32Array {
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => envelope(buffer.getChannelData(c), buffer.sampleRate, LEVEL_STEP));
+  return channels[0].map((_, i) => Math.sqrt(channels.reduce((sum, e) => sum + e[i] * e[i], 0) / channels.length) / reference);
+}
+
+function harmonicsOf(buffer: AudioBuffer, take: FluteTake): Float32Array {
+  const hz = 440 * Math.pow(2, (take.midi + take.cents / 100 - 69) / 12);
+  const each = Array.from({ length: buffer.numberOfChannels }, (_, c) => harmonicEnergies(buffer.getChannelData(c), buffer.sampleRate, hz, take.ready, Math.max(take.tail, take.ready + 0.05)));
+  return each[0].map((_, i) => each.reduce((sum, e) => sum + e[i], 0));
+}
+
 const bytesOf = (b: AudioBuffer) => b.length * b.numberOfChannels * 4;
 
 export class TakeStore {
@@ -34,14 +52,16 @@ export class TakeStore {
   private pending = new Map<string, Promise<LoadedTake | null>>();
 
   constructor(
+    /** Prises d'une seule banque : on ne change jamais de flûte en route. */
     readonly takes: FluteTake[],
     private readonly ctx: BaseAudioContext,
     private readonly baseUrl: string = import.meta.env.BASE_URL,
   ) {}
 
-  static async open(ctx: BaseAudioContext, baseUrl?: string): Promise<TakeStore> {
-    const [rows, imported] = await Promise.all([vscoRows(baseUrl), philharmoniaTakes()]);
-    return new TakeStore([...vscoTakes(rows), ...imported], ctx, baseUrl);
+  /** Ouvre la banque choisie ; VSCO si la banque importée est vide. */
+  static async open(ctx: BaseAudioContext, bank: Bank = "vsco", baseUrl?: string): Promise<TakeStore> {
+    const imported = bank === "philharmonia" ? await philharmoniaTakes() : [];
+    return new TakeStore(imported.length ? imported : vscoTakes(await vscoRows(baseUrl)), ctx, baseUrl);
   }
 
   get available(): FluteTake[] {
@@ -109,13 +129,25 @@ export class TakeStore {
     if (take.bank === "vsco") {
       const res = await fetch(vscoDir(this.baseUrl) + take.id);
       if (!res.ok) return null;
-      return { take, buffer: await this.ctx.decodeAudioData(await res.arrayBuffer()), onset: 0.01, gain: 1 };
+      const buffer = await this.ctx.decodeAudioData(await res.arrayBuffer());
+      return { take, buffer, gain: 1, levels: levelsOf(buffer, TARGET_RMS), harmonics: harmonicsOf(buffer, take) };
     }
     const data = await readPhilharmoniaTake(take.id);
     if (!data) return null;
     const buffer = await this.ctx.decodeAudioData(data);
     const m = measureTake(buffer.getChannelData(0), buffer.sampleRate, take.midi);
     if (!m) return null;
-    return { take: { ...take, ready: m.ready, end: m.end, cents: m.cents }, buffer, onset: m.onset, gain: m.gain };
+    const attack = m.onset + 0.01 + m.ready;
+    const tailEnd = m.onset + m.end;
+    const measured = {
+      attack,
+      ready: attack + 0.03,
+      end: tailEnd - 0.02,
+      tail: Math.max(attack + 0.02, tailEnd - (take.kind === "detachee" ? 0.03 : Math.min(0.2, m.end * 0.25))),
+      tailEnd,
+      cents: m.cents,
+    };
+    const exact = { ...take, ...measured };
+    return { take: exact, buffer, gain: m.gain, levels: levelsOf(buffer, TARGET_RMS / m.gain), harmonics: harmonicsOf(buffer, exact) };
   }
 }

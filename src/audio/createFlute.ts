@@ -7,6 +7,7 @@ import { loadRoomImpulse } from "../lib/roomImpulse";
 import { type FlutePlayer, SampledFlute } from "../lib/sampler";
 import { FluteSynth } from "../lib/synth";
 import { MultisampledFlute } from "./MultisampledFlute";
+import type { Bank } from "./fluteLibrary";
 import { TakeStore, vscoDir } from "./takeStore";
 
 export type Engine = "prises" | "ancien";
@@ -28,6 +29,24 @@ export function saveEngine(engine: Engine): void {
   }
 }
 
+const BANK_KEY = "flute-partitions:banque-flute";
+/** Banque choisie dans « Ma flûte » : la banque livrée, sauf choix contraire. */
+export function loadBank(): Bank {
+  try {
+    return localStorage.getItem(BANK_KEY) === "philharmonia" ? "philharmonia" : "vsco";
+  } catch {
+    return "vsco";
+  }
+}
+
+export function saveBank(bank: Bank): void {
+  try {
+    localStorage.setItem(BANK_KEY, bank);
+  } catch {
+    // préférence non mémorisée
+  }
+}
+
 /** Ancien moteur : dix prises transposées et retouchées. */
 export async function createSampledFlute(ctx: AudioContext): Promise<SampledFlute> {
   const [takes, room] = await Promise.all([isMyFluteEnabled() ? listTakes() : Promise.resolve([]), loadRoomImpulse()]);
@@ -36,7 +55,7 @@ export async function createSampledFlute(ctx: AudioContext): Promise<SampledFlut
 
 export async function createMultisampledFlute(ctx: AudioContext, withMyFlute = true): Promise<MultisampledFlute> {
   const [store, takes, room] = await Promise.all([
-    TakeStore.open(ctx),
+    TakeStore.open(ctx, loadBank()),
     withMyFlute && isMyFluteEnabled() ? listTakes() : Promise.resolve([]),
     loadRoomImpulse(),
   ]);
@@ -62,6 +81,8 @@ export function fallbackNotice(flute: FlutePlayer, engine = loadEngine()): strin
   if (flute instanceof FluteSynth) return "⚠️ Enregistrements de flûte illisibles : son de synthèse de secours.";
   if (engine === "prises" && flute instanceof SampledFlute)
     return "⚠️ Nouvelles prises de flûte indisponibles (première écoute hors ligne ?) : ancien moteur utilisé.";
+  if (flute instanceof MultisampledFlute && loadBank() === "philharmonia" && flute.bank !== "philharmonia")
+    return "⚠️ Banque Philharmonia introuvable sur cet appareil : banque VSCO utilisée.";
   return null;
 }
 
@@ -75,6 +96,8 @@ export async function cacheLibraryForOffline(ids: string[]): Promise<void> {
   const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
   if (warmed || saveData || !navigator.onLine || !navigator.serviceWorker?.controller) return;
   warmed = true;
+  // prises d'une version précédente : mêmes noms, autre préparation
+  void caches.delete("flute-prises-v1");
   for (const id of ids) {
     try {
       await (await fetch(vscoDir() + id, { priority: "low" } as RequestInit)).arrayBuffer();

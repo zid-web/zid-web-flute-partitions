@@ -23,10 +23,17 @@ export interface FluteTake {
   /** Nom de la nuance de la prise. */
   dynamic: string;
   take: number;
-  /** Fin de la partie tenue (s) ; au-delà, la note s'éteint. */
-  end: number;
-  /** Temps d'établissement du son (s). */
+  /** Instants dans le fichier (s) : départ entendu (demi-niveau), son établi, fin du son tenu. */
+  attack: number;
   ready: number;
+  end: number;
+  /** Vraie fin de la note : début du passage gardé, et instant où elle s'éteint (demi-niveau). */
+  tail: number;
+  tailEnd: number;
+  /** Sommets du vibrato du flûtiste (s). */
+  vib?: readonly number[];
+  /** Rapport signal/bruit de l'enregistrement brut (dB), s'il est connu. */
+  snr?: number;
   /** Écart de justesse de l'enregistrement, corrigé à la lecture. */
   cents: number;
   bytes: number;
@@ -44,8 +51,15 @@ export interface VscoRow {
   take: number;
   seconds: number;
   cents: number;
+  attack: number;
   ready: number;
   end: number;
+  tail: number;
+  tailEnd: number;
+  /** Signal/bruit de l'enregistrement brut et correction de salle moyenne (dB). */
+  snr: number;
+  correction: number;
+  vib?: number[];
   bytes: number;
 }
 
@@ -82,8 +96,13 @@ export function vscoTakes(rows: VscoRow[]): FluteTake[] {
         velocity,
         dynamic,
         take: r.take,
-        end: r.end,
+        attack: r.attack,
         ready: r.ready,
+        end: r.end,
+        tail: r.tail,
+        tailEnd: r.tailEnd,
+        vib: r.vib,
+        snr: r.snr,
         cents: r.cents,
         bytes: r.bytes,
       };
@@ -101,6 +120,8 @@ export interface NoteRequest {
   staccato: boolean;
   /** Entrée liée : on n'entend pas l'attaque de la prise. */
   slurredIn: boolean;
+  /** Prise de la note juste avant, dans la même phrase. */
+  previous?: FluteTake;
 }
 
 /** Note brève et détachée : on veut une prise détachée, avec sa propre attaque et sa propre fin. */
@@ -108,50 +129,66 @@ export function wantsDetached(n: NoteRequest): boolean {
   return !n.slurredIn && (n.sounding <= 0.28 || (n.staccato && n.sounding <= 0.6));
 }
 
+/** Sous ce rapport signal/bruit, une prise n'est prise qu'à défaut d'une autre. */
+export const MIN_SNR = 45;
+/** Trait rapide : un flûtiste n'y vibre pas. */
+const FAST = 0.3;
+
+/** Raccord au milieu d'une prise détachée (s). */
+export const SHORT_FADE = 0.015;
+/** Longueur (s) du milieu d'une prise détachée qu'on peut reprendre sans toucher à l'attaque ni à la fin ; 0 si trop court. */
+export function stretch(t: FluteTake): number {
+  const middle = t.tail - SHORT_FADE - (t.attack + 0.015);
+  return middle >= 0.03 ? middle : 0;
+}
+
 /**
- * Coût d'une prise pour une note (0 = idéale) : écart de hauteur, écart de nuance, articulation,
- * durée. Infini si la prise ne peut pas servir.
+ * Coût d'une prise pour une note (0 = idéale) : hauteur, nuance, articulation, durée, qualité de
+ * l'enregistrement et continuité avec la note précédente. Infini si la prise ne peut pas servir.
  */
 export function takeCost(t: FluteTake, n: NoteRequest): number {
   const shift = Math.abs(t.midi - n.midi);
   if (shift > MAX_SHIFT) return Infinity;
   let cost = shift * 0.8 + Math.abs(t.velocity - n.velocity) / 12;
-  if (wantsDetached(n)) {
-    if (t.kind !== "detachee") cost += t.kind === "tenue" ? 1.5 : 2;
+  if (t.kind === "detachee") {
+    // une prise brève ne tient pas une note plus longue qu'elle, et n'a pas de milieu où entrer
+    const missing = n.sounding - (t.tailEnd - t.attack);
+    if (n.slurredIn || missing > 0.15) return Infinity;
+    cost += Math.max(0, missing - 0.02) * (stretch(t) ? 6 : 60) + (wantsDetached(n) ? 0 : 1);
+  } else if (wantsDetached(n)) {
+    cost += t.kind === "tenue" ? 1.5 : 2;
   } else {
-    if (t.kind === "detachee") {
-      // une prise brève ne peut pas tenir une note plus longue qu'elle
-      if (n.slurredIn || n.sounding > t.end + 0.1) return Infinity;
-      cost += 1;
-    }
-    // Note longue : vibrato du flûtiste ; note brève : son droit.
+    // Note longue : vibrato du flûtiste ; note brève : son droit ; trait rapide : jamais de vibrato.
     if (t.kind === "tenue") cost += n.sounding >= 1.5 ? 1.2 : n.sounding >= 0.8 ? 0.4 : 0;
-    else if (t.kind === "vibrato") cost += n.sounding < 0.8 ? 0.3 : 0;
+    else cost += n.sounding < FAST ? 2 : n.sounding < 0.8 ? 0.3 : 0;
     // Prise trop courte : il faudrait la prolonger en boucle.
-    const usable = t.end - (n.slurredIn ? t.ready + SLUR_SKIP : 0);
-    if (usable < n.sounding - 0.05) cost += 1.5;
+    if (t.end - (n.slurredIn ? t.ready + SLUR_SKIP : t.attack) < n.sounding - 0.05) cost += 1.5;
   }
   // Attaque trop lente pour une note rapide.
-  if (!n.slurredIn) cost += Math.min(2, Math.max(0, t.ready - 0.06) / Math.max(0.05, n.sounding));
+  if (!n.slurredIn) cost += Math.min(2, Math.max(0, t.attack - 0.06) / Math.max(0.05, n.sounding));
+  if (t.snr !== undefined && t.snr < MIN_SNR) cost += 0.6;
+  const prev = n.previous;
+  if (prev) {
+    // Même phrase, même jeu : pas de son droit et vibré en alternance d'une note liée à l'autre,
+    // ni de changement de couche quand la nuance n'a presque pas bougé.
+    if (n.slurredIn && prev.kind !== "detachee" && prev.kind !== t.kind) cost += 0.9;
+    if (prev.kind === t.kind && prev.velocity !== t.velocity) cost += 0.5;
+    // la même attaque deux fois de suite s'entend
+    if (!n.slurredIn && prev.id === t.id) cost += 0.5;
+  }
   return cost;
 }
 
-/** Coût d'un changement de flûte. */
-const OTHER_FLUTE = 1.2;
-
 /** Entrée liée : on commence dans le son établi, ce délai après `ready`. */
-export const SLUR_SKIP = 0.08;
+export const SLUR_SKIP = 0.1;
 
-/** Prises équivalentes pour cette note, la meilleure d'abord (même hauteur, même jeu, même nuance). */
+/** Prises équivalentes pour cette note, la meilleure d'abord (même jeu, même nuance). */
 export function equivalentTakes(takes: readonly FluteTake[], n: NoteRequest): FluteTake[] {
   let best: FluteTake | undefined;
   let bestCost = Infinity;
   const costs = new Map<FluteTake, number>();
-  // Banque importée : elle joue toute la mélodie, pour ne pas changer de flûte d'une note à l'autre ;
-  // VSCO ne prend le relais que là où elle fait nettement mieux (longues notes tenues).
-  const imported = takes.some((t) => t.bank === "philharmonia");
   for (const t of takes) {
-    const c = takeCost(t, n) + (imported && t.bank === "vsco" ? OTHER_FLUTE : 0);
+    const c = takeCost(t, n);
     if (c === Infinity) continue;
     costs.set(t, c);
     // à égalité, la prise du dessus : descendre un peu un son reste plus naturel que le monter
@@ -163,7 +200,7 @@ export function equivalentTakes(takes: readonly FluteTake[], n: NoteRequest): Fl
   if (!best) return [];
   const b = best;
   const same = [...costs.keys()].filter(
-    (t) => t !== b && t.bank === b.bank && t.kind === b.kind && t.midi === b.midi && t.velocity === b.velocity && costs.get(t)! <= bestCost + 0.4,
+    (t) => t !== b && t.kind === b.kind && t.velocity === b.velocity && costs.get(t)! <= bestCost + (t.midi === b.midi ? 0.4 : 0.1),
   );
   return [b, ...same];
 }
@@ -174,6 +211,50 @@ export function chooseTake(takes: readonly FluteTake[], n: NoteRequest, turn = 0
   return list[turn % Math.max(1, list.length)];
 }
 
+/**
+ * Éclaircissement (dB, harmoniques par rapport à la fondamentale) d'une prise jouée loin de ce qui a
+ * été enregistré. Les pentes sont celles mesurées entre les vraies prises (`flute_library.py`) :
+ *  - nuance intermédiaire : +3,2 dB par cran de 24, moins dans l'aigu. C'est une simulation, annoncée
+ *    comme telle dans le diagnostic ;
+ *  - transposition : en montant, une flûte s'adoucit de 2 dB (grave) à 1,2 dB par demi-ton ; transposer une
+ *    prise garde au contraire son timbre, d'où une marche à chaque changement de prise.
+ */
+export function brightnessTilt(t: FluteTake, midi: number, velocity: number): { dynamic: number; pitch: number } {
+  const slope = Math.max(0.4, 3.2 - (4.5 * (midi - 78)) / 18);
+  const gap = velocity - t.velocity;
+  return {
+    dynamic: isSimulated(t, velocity) ? Math.max(-6, Math.min(6, (slope * gap) / 24)) : 0,
+    pitch: (t.midi - midi) * Math.max(1.2, Math.min(2.1, 1.2 + 0.06 * (76 - midi))),
+  };
+}
+
+/** Coude du filtre d'éclaircissement, en multiples de la fondamentale. */
+export const TILT_CORNER = 2;
+
+/**
+ * Changement de volume (dB) qu'entraîne cet éclaircissement, pour le compenser : l'éclaircissement
+ * change le timbre, jamais la nuance. `energies` : énergie des harmoniques 1, 2, 3… de la prise.
+ */
+export function tiltLoudness(energies: ArrayLike<number>, tilt: number): number {
+  // réponse du filtre « highshelf » du navigateur (pente 1)
+  const A = Math.pow(10, tilt / 40);
+  let before = 0;
+  let after = 0;
+  for (let i = 0; i < energies.length; i++) {
+    const w2 = ((i + 1) / TILT_CORNER) ** 2;
+    const damp = 2 * A * w2;
+    before += energies[i];
+    after += (energies[i] * A * A * ((1 - A * w2) ** 2 + damp)) / ((A - w2) ** 2 + damp);
+  }
+  return before > 0 ? 10 * Math.log10(after / before) : 0;
+}
+
+/** En deçà de cet écart de force, la prise est jouée telle quelle. */
+export const SAME_DYNAMIC = 6;
+
+/** Nuance demandée trop loin de celle de la prise : elle est simulée, et annoncée comme telle. */
+export const isSimulated = (t: FluteTake, velocity: number) => Math.abs(velocity - t.velocity) >= SAME_DYNAMIC;
+
 /** Vitesse de lecture : hauteur voulue et justesse de la prise corrigée. */
 export function playbackRate(t: FluteTake, midi: number): number {
   return Math.pow(2, (midi - t.midi - t.cents / 100) / 12);
@@ -182,4 +263,76 @@ export function playbackRate(t: FluteTake, midi: number): number {
 export function describeTake(t: FluteTake): string {
   const kind = t.kind === "detachee" ? "détachée" : t.kind === "vibrato" ? "tenue vibrée" : "tenue droite";
   return `${t.bank === "vsco" ? "VSCO" : "Philharmonia"} ${midiToName(t.midi)} ${t.dynamic} ${kind} prise ${t.take}`;
+}
+
+// --- Ce que la banque contient vraiment (« Ma flûte », tests, rapport) ---------------------------
+
+export interface BankSummary {
+  takes: number;
+  /** Hauteurs réellement enregistrées. */
+  recorded: number[];
+  /** Notes de la tessiture jouées par une prise voisine transposée. */
+  transposed: number[];
+  /** Notes qu'aucune prise ne peut jouer. */
+  missing: number[];
+  /** Nuances enregistrées des notes tenues et des notes détachées, de la plus douce à la plus forte. */
+  heldDynamics: string[];
+  shortDynamics: string[];
+  vibrato: boolean;
+}
+
+/** Tessiture jouée par l'application : Si3–Ré7. */
+export const RANGE = { low: 59, high: 98 };
+
+export function bankSummary(takes: readonly FluteTake[]): BankSummary {
+  const native = new Set(takes.map((t) => t.midi));
+  const all = Array.from({ length: RANGE.high - RANGE.low + 1 }, (_, i) => RANGE.low + i);
+  const near = (m: number) => takes.some((t) => Math.abs(t.midi - m) <= MAX_SHIFT);
+  const dynamics = (list: FluteTake[]) => [...new Map(list.sort((a, b) => a.velocity - b.velocity).map((t) => [t.dynamic, 1])).keys()];
+  return {
+    takes: takes.length,
+    recorded: all.filter((m) => native.has(m)),
+    transposed: all.filter((m) => !native.has(m) && near(m)),
+    missing: all.filter((m) => !near(m)),
+    heldDynamics: dynamics(takes.filter((t) => t.kind !== "detachee")),
+    shortDynamics: dynamics(takes.filter((t) => t.kind === "detachee")),
+    vibrato: takes.some((t) => t.kind === "vibrato"),
+  };
+}
+
+/** Jeux demandés par une partition, pour le tableau de couverture. */
+export const COVERAGE_STYLES = [
+  { label: "tenue", sounding: 2.5, staccato: false, slurredIn: false },
+  { label: "liée", sounding: 0.6, staccato: false, slurredIn: true },
+  { label: "détachée", sounding: 0.2, staccato: true, slurredIn: false },
+] as const;
+export const COVERAGE_DYNAMICS = [
+  { label: "p", velocity: 60 },
+  { label: "mp", velocity: 74 },
+  { label: "mf", velocity: 86 },
+  { label: "f", velocity: 102 },
+] as const;
+
+export interface CoverageCell {
+  style: string;
+  dynamic: string;
+  take?: FluteTake;
+  /** Demi-tons de transposition. */
+  shift: number;
+  /** La nuance n'a pas été enregistrée ainsi : volume et brillance sont ajustés. */
+  simulated: boolean;
+}
+
+/** Prise jouée pour chaque demi-ton, jeu et nuance : rien n'est remplacé sans que ce soit dit. */
+export function coverage(takes: readonly FluteTake[]): { midi: number; cells: CoverageCell[] }[] {
+  return Array.from({ length: RANGE.high - RANGE.low + 1 }, (_, i) => {
+    const midi = RANGE.low + i;
+    const cells = COVERAGE_STYLES.flatMap((s) =>
+      COVERAGE_DYNAMICS.map((d): CoverageCell => {
+        const take = chooseTake(takes, { midi, velocity: d.velocity, ...s });
+        return { style: s.label, dynamic: d.label, take, shift: take ? midi - take.midi : 0, simulated: take !== undefined && isSimulated(take, d.velocity) };
+      }),
+    );
+    return { midi, cells };
+  });
 }

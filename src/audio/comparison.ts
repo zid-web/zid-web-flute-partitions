@@ -52,7 +52,7 @@ export async function render(engine: "A" | "B", notes: ScheduledNote[]): Promise
     (await SampledFlute.load(ctx)).schedule(notes, 0, LEAD);
   } else {
     const flute = new MultisampledFlute(await TakeStore.open(ctx), ctx);
-    await flute.prepare(notes.map((n) => ({ midi: n.midi, seconds: n.duration, velocity: n.velocity, gate: n.gate, slurred: n.slurred })));
+    await flute.prepare(notes.map((n) => ({ midi: n.midi, seconds: n.duration, velocity: n.velocity, gate: n.gate, slurred: n.slurred, accent: n.accent })));
     flute.schedule(notes, 0, LEAD);
   }
   return ctx.startRendering();

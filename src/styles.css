@@ -1981,6 +1981,9 @@ button.link {
 
 /* Banque de flûte et comparaison A / B / C */
 .flute-bank h2 { margin: 0 0 0.4rem; font-size: 1.1rem; }
+.bank-facts { margin: 0.4rem 0; padding-left: 1.2rem; }
+.bank-choice { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0.5rem 0; border: 1px solid currentColor; border-radius: 6px; }
+.bank-coverage { max-height: 22rem; overflow: auto; }
 .sound-engine { margin-top: 0.4rem; flex-wrap: wrap; }
 .sound-comparison { margin-top: 0.8rem; }
 .comparison-controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }

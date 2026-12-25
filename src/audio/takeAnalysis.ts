@@ -93,3 +93,22 @@ export function measureTake(x: Float32Array, rate: number, midi: number): TakeMe
     gain: Math.min(TARGET_RMS / rms, 0.95 / peak),
   };
 }
+
+/** Énergie des harmoniques 1 à `count` d'une note tenue, sur une demi-seconde à partir de `from` (s). */
+export function harmonicEnergies(samples: Float32Array, rate: number, hz: number, from: number, to: number, count = 12): Float32Array {
+  const start = Math.max(0, Math.round(from * rate));
+  const size = Math.max(0, Math.min(samples.length, Math.round(Math.min(to, from + 0.5) * rate)) - start);
+  const out = new Float32Array(count);
+  for (let h = 1; h <= count && h * hz < rate / 2; h++) {
+    const w = (2 * Math.PI * h * hz) / rate;
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < size; i++) {
+      const v = samples[start + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
+      re += v * Math.cos(w * i);
+      im += v * Math.sin(w * i);
+    }
+    out[h - 1] = re * re + im * im;
+  }
+  return out;
+}

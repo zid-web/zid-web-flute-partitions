@@ -46,8 +46,11 @@ export function parsePhilharmoniaName(path: string, bytes = 0): FluteTake | null
     velocity: strength[0],
     dynamic: strength[1],
     take: LENGTHS[length].take,
-    end: LENGTHS[length].end,
-    ready: 0.04,
+    attack: 0.04,
+    ready: 0.06,
+    end: 0.04 + LENGTHS[length].end,
+    tail: LENGTHS[length].end,
+    tailEnd: 0.04 + LENGTHS[length].end,
     cents: 0,
     bytes,
   };
