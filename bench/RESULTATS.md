@@ -15,7 +15,7 @@ sur 40 étaient muettes et comptées comme réussies. La limite est corrigée, l
 | Domaine | Indicateur | Cible | Résultat (C) | Statut |
 |---|---|---|---|---|
 | Tests | vitest, Python (2 suites), types, construction | tous | 277 + 20, tous passent | réussi |
-| Endurance | lecture continue dans l'application, 30 min | aucun arrêt, clic ou fuite | essai en cours | en cours |
+| Endurance | lecture continue dans l'application, 30 min | aucun arrêt, clic ou fuite | 59 relevés : 0 clic, 0 arrêt, 0 erreur, crête 0,43, plus long trou 0,05 ms (détail ci-dessous) | réussi |
 | Endurance | 120 notes, puis 541 notes en 58 s | aucun clic | 0 clic | réussi |
 | Endurance | 30 × lecture / arrêt | aucun clic | 0 clic, mémoire 25,4 → 26,0 Mo | réussi |
 | Endurance | 10 ouvertures de partitions | mémoire stable | 10,4 → 13,1 Mo (22 Mo à l'ouverture de Carmen, rendus ensuite) | réussi |
@@ -23,6 +23,17 @@ sur 40 étaient muettes et comptées comme réussies. La limite est corrigée, l
 | Démarrage | clic → premier son, prises en mémoire | ≤ 150 ms | 88 ms, au pire 111 (hors latence de la carte son) | réussi |
 | Hors ligne | réseau coupé après une première écoute | joue | joue, sans avertissement | réussi |
 | Erreurs | prises introuvables | repli annoncé | ancien moteur + message | réussi |
+
+| Lecture continue (Chromium, 2 022 notes) | Début | 10 min | 20 min | 30 min |
+|---|---|---|---|---|
+| Mémoire de la page (Mo) | 54,2 | 54,2 | 54,2 | 57,5 |
+| Mémoire de Chromium entier (Mo) | 788 | 813 | 815 | 810 |
+| Clics | 0 | 0 | 0 | 0 |
+| Processeur | 33 % | 27 % | 27 % | 27 % |
+
+L'horloge du son s'est décalée peu à peu de 127 ms en 30 minutes par rapport à celle de l'ordinateur (0,007 %) ;
+sans effet entre les instruments, qui suivent tous l'horloge du son. Les blocages de l'écran (3,8 s au plus) ont
+tous lieu à l'ouverture de la partition de 450 mesures, pendant la première demi-minute à une exception près (0,05 s).
 
 ## Niveau 2 : acoustique
 
@@ -132,9 +143,13 @@ nouvelles prises : intervalles liés enregistrés, au moins de la seconde à la 
 | Chromium (Playwright) | tous les scénarios ci-dessus | réussi |
 | Firefox 162, Linux | boutons réels, sortie audio analysée ; hors ligne, serveur arrêté ; rendu comparé à Chromium | réussi : 0 clic, écart médian 0,1 à 0,4 dB |
 | WebKitGTK 2.52, Linux (famille de Safari, pas Safari) | boutons réels ; rendu comparé | réussi : 0 clic, écart médian 0,1 dB ; hors ligne non testé |
-| Safari, macOS | essai en cours | en cours |
-| Application Mac | essai en cours | en cours |
+| Safari 27.2, macOS 15.8.3 Intel | boutons réels, sortie audio analysée ; hors ligne, serveur arrêté ; rendu comparé | réussi : 0 clic, 80 prises gardées, écart médian ≤ 0,1 dB |
+| Application Mac, macOS 15.8.3 Intel | en ligne, puis ses serveurs rendus injoignables : 94 prises décodées, écran « Ma flûte », morceau entier, arrêt et 5 relances | réussi : 0 clic, 0 erreur, relance en 73 à 122 ms |
+| Mac Apple Silicon ; import Philharmonia dans Safari et l'application Mac | non testés | non testé |
 | iPhone, iPad, Android, Windows | non testés | non testé |
+
+L'application Mac d'essai contient un script qui appuie sur les boutons, absent de la version livrée. Le Mac de
+GitHub n'a pas de haut-parleur : le signal est mesuré, pas écouté.
 
 ## Niveau 3 : musical
 
