@@ -24,6 +24,15 @@ export default defineConfig({
         // after the first visit.
         globPatterns: ["**/*.{js,css,html,svg,png,json,musicxml,xml,mp3,bin}"],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        // Prises de flûte (22 Mo) : pas téléchargées à l'ouverture, mais à la première écoute, puis
+        // gardées pour jouer hors ligne (src/audio/createFlute.ts).
+        runtimeCaching: [
+          {
+            urlPattern: /\/samples\/flute-vsco\/.*\.flac$/,
+            handler: "CacheFirst",
+            options: { cacheName: "flute-prises-v1", cacheableResponse: { statuses: [200] } },
+          },
+        ],
       },
       manifest: {
         name: "Flûte Partitions",

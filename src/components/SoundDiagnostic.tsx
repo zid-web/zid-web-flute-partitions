@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { missingNotes } from "../lib/myFlute";
 import { midiToName } from "../lib/notes";
-import { describeNote, type NoteDiagnostic, type SampledFlute, setDiagnosticListener } from "../lib/sampler";
+import { describeNote, type NoteDiagnostic, setDiagnosticListener } from "../lib/sampler";
 
 const PREF = "flute-partitions:diagnostic-son";
 
@@ -14,9 +14,16 @@ function loadPref(): boolean {
   }
 }
 
+/** Ce que le diagnostic montre d'une flûte (ancien ou nouveau moteur). */
+export interface DiagnosedFlute {
+  readonly roomLoaded: boolean;
+  readonly usesMyFlute: boolean;
+  readonly recordedNotes: number[];
+}
+
 interface Props {
   /** Flûte échantillonnée en cours (null : pas encore chargée, ou synthétiseur de secours). */
-  flute: SampledFlute | null;
+  flute: DiagnosedFlute | null;
   /** Hauteurs de la partition (pour le rapport « notes manquantes »). */
   pitches: number[];
 }

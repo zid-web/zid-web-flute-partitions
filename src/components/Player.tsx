@@ -29,13 +29,14 @@ import { recordResult, type PieceProgress } from "../lib/progress";
 import { COLORS, ScoreController } from "../lib/score";
 import { applyNoteEdit, canEditNote, type NoteEdit } from "../lib/noteEdit";
 import { updateUserScoreXml } from "../lib/userScores";
-import { isMyFluteEnabled, listTakes, synthVibratoOff } from "../lib/myFlute";
 import { loadRoomImpulse } from "../lib/roomImpulse";
 import { PianoSampler } from "../lib/piano";
 import { SampledFlute, type FlutePlayer } from "../lib/sampler";
 import { FluteSynth } from "../lib/synth";
 import { Fingering } from "./Fingering";
-import { SoundDiagnostic } from "./SoundDiagnostic";
+import { MultisampledFlute } from "../audio/MultisampledFlute";
+import { cacheLibraryForOffline, createFlute, type Engine, fallbackNotice, loadEngine, saveEngine } from "../audio/createFlute";
+import { type DiagnosedFlute, SoundDiagnostic } from "./SoundDiagnostic";
 import { NoteStream, SCHEDULE_AHEAD, SCHEDULE_EVERY_MS } from "../lib/noteStream";
 
 interface Props {
@@ -142,7 +143,11 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
   const [micError, setMicError] = useState<string | null>(null);
   const [myFluteSound, setMyFluteSound] = useState(false);
   /** AMÉLIORATION #8 — flûte échantillonnée chargée, pour le mode diagnostic. */
-  const [sampledFlute, setSampledFlute] = useState<SampledFlute | null>(null);
+  const [sampledFlute, setSampledFlute] = useState<DiagnosedFlute | null>(null);
+  // Moteur du son de flûte : prises réelles (défaut) ou ancien moteur, pour comparer sur le morceau.
+  const [engine, setEngine] = useState(loadEngine);
+  const [soundLoading, setSoundLoading] = useState<{ done: number; total: number } | null>(null);
+  const [soundNotice, setSoundNotice] = useState<string | null>(null);
   // Partie de piano : accompagnement (flûte + piano) ou partition pour piano seul.
   const [hasPiano, setHasPiano] = useState(false);
   const [pianoOn, setPianoOn] = useState(true);
@@ -448,16 +453,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
    * l'avez enregistrée, la flûte de référence sinon, et le piano s'il y a une partie de piano.
    */
   const ensureAudio = useCallback(async () => {
-    const loadFlute = (ctx: AudioContext): Promise<FlutePlayer> =>
-      // AMÉLIORATION #1 — la salle importée (« Ma flûte » → Salle) accompagne les enregistrements.
-      Promise.all([isMyFluteEnabled() ? listTakes() : Promise.resolve([]), loadRoomImpulse()])
-        .then(([takes, room]) => SampledFlute.load(ctx, import.meta.env.BASE_URL, takes, room?.data, synthVibratoOff()))
-        .then((f) => {
-          setMyFluteSound(f.usesMyFlute);
-          setSampledFlute(f); // AMÉLIORATION #8
-          return f as FlutePlayer;
-        })
-        .catch(() => new FluteSynth(ctx));
+    const loadFlute = (ctx: AudioContext): Promise<FlutePlayer> => createFlute(ctx);
     // Sons transmis par le mouvement précédent (transmis au démontage de celui-ci, donc lus ici).
     if (!audioRef.current && handoff && handoff.ctx.state !== "closed") audioRef.current = handoff;
     if (audioRef.current === handoff) handoff = null;
@@ -472,12 +468,52 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
       audio.flute = loadFlute(audio.ctx);
       audio.realFlute = true;
     }
-    if (!pianoOnly && audio.realFlute) void audio.flute.then((f) => setMyFluteSound(f instanceof SampledFlute && f.usesMyFlute));
     if (!audio.piano && pianoNotesRef.current.length) audio.piano = PianoSampler.load(audio.ctx).catch(() => null);
     await audio.ctx.resume();
-    synthRef.current = await audio.flute;
+    let flute = await audio.flute;
+    if (!pianoOnly && flute instanceof MultisampledFlute) {
+      // seulement les prises de ce morceau, au tempo écrit, au tempo choisi et au ralenti (travail)
+      const steps = scoreRef.current?.steps ?? [];
+      const written = melodyRef.current.length === steps.length ? melodyRef.current : [];
+      const ends = (i: number) => steps[i].startSec + steps[i].seconds;
+      const melody = steps.map((st, i) => ({
+        midi: st.midi,
+        seconds: st.seconds,
+        velocity: written[i]?.velocity,
+        gate: written[i]?.gate,
+        slurred: written[i]?.slurred ?? (i + 1 < steps.length && Math.abs(steps[i + 1].startSec - ends(i)) < 0.01),
+      }));
+      const speeds = [1, 0.6, practiceRef.current.tempo / (scoreRef.current?.tempo || practiceRef.current.tempo)];
+      const progress = (done: number, total: number) => setSoundLoading(done < total ? { done, total } : null);
+      try {
+        await flute.prepare(melody, speeds, progress);
+        if (flute2NotesRef.current.length) await flute.prepare(flute2NotesRef.current, speeds, progress);
+        void cacheLibraryForOffline(flute.bundledFiles);
+      } catch {
+        flute = await createFlute(audio.ctx, "ancien");
+        audio.flute = Promise.resolve(flute);
+      } finally {
+        setSoundLoading(null);
+      }
+    }
+    synthRef.current = flute;
+    if (!pianoOnly) {
+      setSoundNotice(fallbackNotice(flute));
+      const recorded = flute instanceof MultisampledFlute || flute instanceof SampledFlute ? flute : null;
+      setMyFluteSound(recorded?.usesMyFlute ?? false);
+      setSampledFlute(recorded); // AMÉLIORATION #8
+    }
     pianoRef.current ??= (await audio.piano) ?? null;
   }, [pianoOnly]);
+
+  /** Change de moteur : la flûte est rechargée à la prochaine lecture, dans le même contexte audio. */
+  const changeEngine = (next: Engine) => {
+    saveEngine(next);
+    setEngine(next);
+    setSoundNotice(null);
+    synthRef.current = null;
+    if (audioRef.current) audioRef.current.realFlute = false;
+  };
 
   /**
    * Horloge de l'accompagnement : `now` = heure audio programmable au plus tôt ; `heardAt(ms)` =
@@ -863,6 +899,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
   chainRef.current =
     chain && nextMovement && onOpenMovement ? { entry: nextMovement, open: () => openMovement(nextMovement, true) } : null;
 
+  const listenRunRef = useRef(0);
   const startListen = useCallback(async () => {
     restart();
     setMicError(null);
@@ -870,8 +907,11 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
       setMicError("⚠️ Aucune note à jouer n'a été trouvée dans cette partition (reconnaissance du PDF ratée ?).");
       return;
     }
+    const run = ++listenRunRef.current;
     try {
       await ensureAudio();
+      // écran quitté, ou nouvel appui, pendant le chargement des enregistrements
+      if (run !== listenRunRef.current) return;
       setMode("listen");
       // boucle : le passage choisi, en continu ; sinon tout le morceau
       const range = currentRange();
@@ -886,6 +926,8 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
       setMicError(`⚠️ Écoute impossible : ${e instanceof Error ? e.message : String(e)}`);
     }
   }, [restart, playFrom, ensureAudio]);
+
+  useEffect(() => () => void listenRunRef.current++, []);
 
   // Mouvement enchaîné : l'écoute démarre dès que la partition est prête.
   const autoStartedRef = useRef(false);
@@ -1199,7 +1241,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
             🎤 Jouer avec ma flûte
           </button>
         )}
-        <button onClick={mode === "listen" ? restart : startListen} disabled={loading}>
+        <button onClick={mode === "listen" ? restart : startListen} disabled={loading || soundLoading !== null}>
           {mode === "listen" ? "⏹ Stop" : "🔊 Écouter"}
         </button>
         {!pianoOnly && (
@@ -1346,6 +1388,21 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
       {micError && <p className="message error">{micError}</p>}
       {upcoming && <p className="sound-note">⏭ Mouvement suivant : « {upcoming.title} »…</p>}
       {mode === "listen" && myFluteSound && !pianoOnly && <p className="sound-note">🎙️ Son : votre flûte</p>}
+      {soundLoading && (
+        <p className="sound-note" role="status">
+          🎧 Chargement des enregistrements de flûte… {soundLoading.done}/{soundLoading.total}
+        </p>
+      )}
+      {soundNotice && <p className="message error">{soundNotice}</p>}
+      {!pianoOnly && (
+        <label className="toggle sound-engine">
+          🎧 Son de la flûte :
+          <select value={engine} disabled={mode !== "idle" || soundLoading !== null} onChange={(e) => changeEngine(e.target.value as Engine)}>
+            <option value="prises">vraies prises (nuances et articulations)</option>
+            <option value="ancien">ancien moteur</option>
+          </select>
+        </label>
+      )}
       {/* AMÉLIORATION #8 — diagnostic du son */}
       {!pianoOnly && <SoundDiagnostic flute={sampledFlute} pitches={scorePitches} />}
       {pianoOnly && (

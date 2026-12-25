@@ -1978,3 +1978,16 @@ button.link {
   font-size: 0.9rem;
   font-weight: 600;
 }
+
+/* Banque de flûte et comparaison A / B / C */
+.flute-bank h2 { margin: 0 0 0.4rem; font-size: 1.1rem; }
+.sound-engine { margin-top: 0.4rem; flex-wrap: wrap; }
+.sound-comparison { margin-top: 0.8rem; }
+.comparison-controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.comparison-sounds { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.8rem; margin: 0.8rem 0; }
+.comparison-sounds figure { margin: 0; }
+.comparison-sounds canvas { display: block; width: 100%; height: 150px; border-radius: 6px; background: #000; }
+.comparison-sounds figcaption { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.3rem; }
+.comparison-table { overflow-x: auto; }
+.comparison-table table { border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.comparison-table th, .comparison-table td { padding: 0.25rem 0.7rem 0.25rem 0; text-align: left; white-space: nowrap; }
