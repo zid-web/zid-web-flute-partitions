@@ -68,7 +68,7 @@
       if (again) return;
       audio = new Audio("data:audio/mpeg;base64," + SOUNDS[phrase][sides[i]]);
       audio.onended = () => { b.setAttribute("aria-pressed", "false"); b.textContent = `▶ Extrait ${i + 1}`; };
-      void audio.play();
+      audio.play().catch(() => {}); // interrompu par un autre extrait
       heard.add(i); check();
       b.setAttribute("aria-pressed", "true"); b.textContent = `■ Extrait ${i + 1}`;
     }));

@@ -1,82 +1,143 @@
 # Moteur de flûte 0.9.0 : résultats mesurés
 
-A = ancien moteur, B = version 0.8.0, C = version 0.9.0. Mêmes notes, même tempo, mêmes classes que
-« Écouter ». Chaque case donne **médiane / pire cas (mesures conformes)**. Mesuré le 25 décembre 2026
-avec les scripts de ce dossier ; la salle calculée est tirée au hasard, deux rendus identiques diffèrent
-donc de 0,3 dB en médiane.
+A = ancien moteur, B = version 0.8.0, C0 = 0.9.0 avant les dernières corrections, C = version 0.9.0. Mêmes
+notes, même tempo, mêmes classes que « Écouter », et maintenant **même salle calculée** pour toutes (elle est
+tirée au hasard : avant, deux rendus n'étaient pas tout à fait comparables). Chaque case donne **médiane /
+pire cas (mesures conformes)**. Mesuré le 25 décembre 2026 avec les scripts de ce dossier.
+
+**Correction des résultats précédents.** Au-delà de 64 notes programmées d'avance, le moteur coupait les plus
+anciennes, même si elles ne sonnaient pas ensemble. Dans les séries de liaisons (80 notes d'un coup), 8 liaisons
+sur 40 étaient muettes et comptées comme réussies. La limite est corrigée, la série mesurée en deux fois, et
+`measure.py` refuse désormais une note muette. L'extinction de « 98 ms » était elle aussi un artefact de mesure.
 
 ## Niveau 1 : fonctionnel
 
 | Domaine | Indicateur | Cible | Résultat (C) | Statut |
 |---|---|---|---|---|
-| Tests | vitest, Python (2 suites), types, construction | tous | 269 + 20, tous passent | réussi |
+| Tests | vitest, Python (2 suites), types, construction | tous | 277 + 20, tous passent | réussi |
 | Endurance | lecture continue dans l'application, 30 min | aucun arrêt, clic ou fuite | essai en cours | en cours |
-| Endurance | 120 notes, puis 541 notes en 58 s | aucun clic | 0 clic, crête 0,42 | réussi |
-| Endurance | 30 × lecture / arrêt | aucun clic | 0 clic, mémoire 25,5 → 26,1 Mo | réussi |
-| Endurance | 10 ouvertures de partitions | mémoire stable | 10 → 13 Mo (avant correction : +9 Mo à chaque ouverture) | réussi |
-| Banques | 10 changements VSCO ↔ Philharmonia, vrai zip importé | la banque choisie joue | 10 / 10, 736 prises importées en 4 s | réussi |
-| Démarrage | clic → premier son, prises en mémoire | ≤ 150 ms | 96 ms, au pire 120 (hors latence de la carte son) | réussi |
+| Endurance | 120 notes, puis 541 notes en 58 s | aucun clic | 0 clic | réussi |
+| Endurance | 30 × lecture / arrêt | aucun clic | 0 clic, mémoire 25,4 → 26,0 Mo | réussi |
+| Endurance | 10 ouvertures de partitions | mémoire stable | 10,4 → 13,1 Mo (22 Mo à l'ouverture de Carmen, rendus ensuite) | réussi |
+| Banques | 10 changements VSCO ↔ Philharmonia, vrai zip importé | la banque choisie joue | 10 / 10, 736 prises importées en 2 s | réussi |
+| Démarrage | clic → premier son, prises en mémoire | ≤ 150 ms | 88 ms, au pire 111 (hors latence de la carte son) | réussi |
 | Hors ligne | réseau coupé après une première écoute | joue | joue, sans avertissement | réussi |
 | Erreurs | prises introuvables | repli annoncé | ancien moteur + message | réussi |
 
 ## Niveau 2 : acoustique
 
-| Domaine | Indicateur | Cible | A | B | C | Statut (C) |
-|---|---|---|---|---|---|---|
-| Signal | clics, 6 séries de mesure | 0 | 94 | 12 | 0 | réussi |
-| Signal | clics, 10 phrases | 0 | 18 | 0 | 0 | réussi |
-| Signal | crête ; échantillons ≥ 1 | < 1 ; 0 | 0,8 ; 0 | 0,8 ; 0 | 0,8 ; 0 | réussi |
-| Signal | signal/bruit des prises brutes | ≥ 45 dB | – | – | 77 / 80 (médiane 72 ; 3 prises graves à 23, 27 et 42) | à améliorer |
-| Timbre | niveau entre demi-tons | ≤ 1,5 dB | 0,6 / 1,4 (39/39) | 0,2 / 1,5 (38/39) | 0,3 / 0,9 (39/39) | réussi |
-| Timbre | centre spectral entre demi-tons | ≤ 15 % | 2,1 / 52,6 (36/39) | 1,5 / 51,9 (36/39) | 1,2 / 20,4 (37/39) | à améliorer |
-| Timbre | harmoniques 2 à 5 entre demi-tons | – | 1,0 / 22,8 dB | 0,6 / 19,6 | 1,2 / 4,6 | pire cas ÷ 4 |
-| Timbre | saut gauche/droite | – | 0,9 / 2,8 dB | 0,4 / 16,3 | 0,5 / 4,7 | pire cas ÷ 3 |
-| Timbre | flux spectral médian, gamme lente | – | 0,102 | 0,157 | 0,177 | un peu moins bon |
-| Nuances | p→mp, mp→mf, mf→f | ≥ 2 dB | 4,7 ; 4,7 ; 5,0 | 5,1 ; 4,4 ; 5,3 | 4,7 ; 4,5 ; 5,4 (48/48) | réussi |
-| Nuances | p→f | ≥ 8 dB | 14,3 | 14,9 | 14,8 (16/16) | réussi |
-| Nuances | brillance de f par rapport à p | > 0 % | 0,4 (10/16) | 23,7 (15/16) | 13,0 (14/16, pire −0,7) | à améliorer |
-| Hauteur | justesse | ≤ 5 cents | 1,3 / 8,2 (37/40) | 1,9 / 7,3 (30/40) | 0,7 / 4,8 (40/40) | réussi |
-| Hauteur | transposition | ≤ 2 demi-tons | – | 2 | 2, toujours affichée | réussi |
-| Détaché | départ | ≤ 20 ms | 42 / 83 (0/36) | 18,5 / 110 (22/36) | 6,5 / 31 (34/36) | à améliorer |
-| Détaché | durée | ± 20 ms | 18 / 59 (21/35) | 93 / 156 (3/35) | 8 / 61 (26/35) | à améliorer |
-| Détaché | son restant avant la note suivante | ≤ −20 dB | −19,9 (15/35) | −27,8 (34/35) | −24,5 (34/35) | à améliorer |
-| Legato droit | creux ; pic | ≤ 3 ; ≤ 2 dB | 8,0 (0/40) ; 1,6 (25/40) | 0,7 (37/40) ; 1,3 (31/40) | 0,7 (38/40) ; 0,5 (38/40) | à améliorer |
-| Legato vibré | creux ; pic | ≤ 3 ; ≤ 2 dB | 8,4 (0/40) ; 1,4 (21/40) | 1,3 (35/40) ; 1,4 (28/40) | 1,3 (34/40) ; 1,9 (22/40) | échoué, voir ci-dessous |
-| Vibrato | celui du flûtiste, rien d'ajouté | – | 4–5 Hz partout, même en p | naturel en mf et f | naturel en mf et f (4,1–5,1 Hz, ±7 à 19 cents), aucun en p | réussi |
-| Fin de note | durée de l'extinction | comme l'enregistrement brut (132 ms) | 463 ms | 348 ms | 98 ms rendue, 128 ms dans les prises | à écouter |
-| Couverture | 40 demi-tons × 3 jeux × 4 nuances | 100 % | – | – | 480 / 480, remplacements affichés | réussi |
+| Domaine | Indicateur | Cible | A | B | C0 | C | Statut (C) |
+|---|---|---|---|---|---|---|---|
+| Signal | clics, 6 séries de mesure | 0 | 136 | 11 | 0 | 0 | réussi |
+| Signal | clics, 10 phrases | 0 | 18 | 0 | – | 0 | réussi |
+| Signal | crête ; échantillons ≥ 1 | < 1 ; 0 | 0,8 ; 0 | 0,8 ; 0 | 0,8 ; 0 | 0,8 ; 0 | réussi |
+| Signal | signal/bruit des prises brutes | ≥ 45 dB | – | – | – | 77 / 80 (médiane 72 ; 3 prises graves à 23, 27 et 42) | échoué |
+| Timbre | niveau entre demi-tons | ≤ 1,5 dB | 0,6 / 2,1 (37/39) | 0,3 / 2,2 (38/39) | 0,3 / 0,9 (39/39) | 0,3 / 0,9 (39/39) | réussi |
+| Timbre | centre spectral entre demi-tons | ≤ 15 % | 1,5 / 52,4 (36/39) | 1,3 / 49,4 (36/39) | 1,5 / 21,6 (35/39) | 1,5 / 14,8 (39/39) | réussi, de peu |
+| Timbre | harmoniques 2 à 5 entre demi-tons | – | 1,1 / 23,8 dB | 0,7 / 18,2 | 1,0 / 5,5 | 1,0 / 4,9 | – |
+| Nuances | p→mp, mp→mf, mf→f | ≥ 2 dB | 4,8 ; 4,3 ; 5,4 | 4,7 ; 4,4 ; 5,3 | 4,9 ; 4,5 ; 5,3 | 4,9 ; 4,5 ; 5,3 (48/48) | réussi |
+| Nuances | p→f | ≥ 8 dB | 14,5 | 14,5 | 14,8 | 14,7 (16/16) | réussi |
+| Nuances | brillance de f par rapport à p | > 0 % | −0,2 (7/16) | 22,7 (15/16) | 12,2 (13/16) | 13,4 (13/16, pire −0,7) | échoué |
+| Hauteur | justesse | ≤ 5 cents | 1,8 / 7,8 (35/40) | 1,9 / 7,3 (29/40) | 0,7 / 4,8 (40/40) | 0,6 / 3,8 (40/40) | réussi |
+| Hauteur | transposition | ≤ 2 demi-tons | – | 2 | 2 | 2, toujours affichée | réussi |
+| Détaché | départ | ≤ 20 ms | 42 / 81 (0/36) | 18 / 109 (22/36) | 6 / 27 (33/36) | 5 / 9 (36/36) | réussi |
+| Détaché | durée | ± 20 ms | 19 / 57 (20/35) | 94 / 156 (2/35) | 9 / 54 (26/35) | 4 / 33 (34/35) | 1 échec, assumé |
+| Détaché | son restant avant la note suivante | ≤ −20 dB | −20,0 (17/35) | −28,2 (35/35) | −24,3 (32/35) | −24,8 (34/35) | 1 échec (−19,4) |
+| Legato droit | creux ; pic | ≤ 3 ; ≤ 2 dB | 0/40 ; 22/40 | 37/40 ; 31/40 | 39/40 ; 38/40 | 38/40 ; 38/40 (pires 3,7 et 2,2) | 2 échecs légers |
+| Legato vibré | creux ; pic | ≤ 3 ; ≤ 2 dB | 0/40 ; 22/40 | 29/40 ; 26/40 | 33/40 ; 21/40 | 29/40 ; 23/40 | échoué, voir plus bas |
+| Couverture | 40 demi-tons × 3 jeux × 4 nuances | 100 % | – | – | – | 480 / 480, remplacements affichés | réussi |
 
-**Legato vibré.** Le même indicateur, appliqué au milieu de notes vibrées tenues *sans aucune liaison*, donne
-2,0 dB de creux et 2,1 dB de pic (125/180 et 83/180 conformes) : il mesure surtout le vibrato du flûtiste, et
-B passe un peu mieux. Sur le son droit, où le raccord est seul en cause, 38 cas sur 40 passent. Pour mémoire,
-123 vraies liaisons (enregistrements Philharmonia de l'utilisateur) creusent de 10 dB en médiane : la cible de
-3 dB est plus lisse que la réalité.
+Sur trois tirages de salle, C donne : centre spectral 39/39 à chaque fois (pire cas 14,8 ; 11,8 ; 14,4 %),
+départs 36/36, durées 34/35. C0 : 35, 38 et 37 sur 39 ; durées 26/35.
+
+### Les 9 notes détachées
+
+Durée demandée : 200 ms de son. Écarts en millisecondes.
+
+| Note | Prise (la même avant et après) | Départ avant → après | Durée avant → après | Cause |
+|---|---|---|---|---|
+| Mi4 mf | Mi4 vibrée tenue | +25 → +5 | 173 → 193 | repères de la prise calculés sur 5 s, pas sur les 0,2 s jouées |
+| La4 p | La4 détachée 2 | +14 → +6 | 176 → 184 | prise prolongée dans la partie qui faiblit |
+| Mi♭5 p | Mi5 p tenue | +13 → +9 | 236 → 182 | repère de fin trop tardif |
+| Fa♯5 p | Mi5 p tenue | +5 → +1 | 254 → **233** | idem ; la fin naturelle de cette prise est longue, elle n'est pas coupée |
+| Sol♯5 f | La5 détachée 1 | +8 → +7 | 228 → 193 | prolongation mal placée |
+| La5 p | La5 détachée 2 | +27 → +7 | 179 → 197 | trois reprises amplifiées de 1,5 dB chacune : la note enflait après un creux de 9 dB |
+| Si♭5 mf | La5 détachée 1 | +5 → +5 | 147 → 198 | prise prolongée dans la partie qui faiblit |
+| Mi♭6 p | Mi6 p tenue | +11 → +1 | 167 → 202 | repères de la prise entière |
+| Mi6 mf | Mi6 détachée 2 | +5 → +5 | 170 → 196 | prise prolongée dans la partie qui faiblit |
+
+Contrepartie : une prise détachée trop courte n'est plus étirée de force ; au-dessus de Sol4, une prise tenue la
+remplace une fois sur quatre (une sur cinq avant).
+
+### Les deux sauts de timbre du grave
+
+| | Do♯4 → Ré4 | Si♭4 → Si4 |
+|---|---|---|
+| Prises | Do4 vibrée (+1) → Mi4 vibrée (−2) | La4 vibrée (+1) → Do5 vibrée (−1) |
+| Centre spectral, 3 salles : avant | 15,2 ; 8,7 ; 14,3 % | 21,6 ; 18,3 ; 21,7 % |
+| après | 14,8 ; 9,9 ; 14,4 % | **5,1 ; 1,3 ; 3,8 %** |
+| Harmoniques 2 à 5 : avant → après (pire des 3) | 2,1 → 2,5 dB | 3,7 → 1,7 dB |
+| Niveau (pire des 3), après | 0,4 dB | 0,3 dB |
+
+**Si♭4 → Si4 est corrigé. Do♯4 → Ré4 ne l'est pas** : il passe sous 15 %, mais presque comme avant ; les 20,4 %
+relevés d'abord venaient en partie du tirage de la salle. Do4 et Mi4 sont deux enregistrements au timbre
+différent, joués à +1 et −2 demi-tons : il faudrait une prise de Ré4.
+
+Cause : le timbre des prises graves change pendant les 5 s de l'enregistrement (La4 : centre à 1,39 puis
+1,83 fois la fondamentale), alors que la correction de salle portait sur la moyenne. Essayé : corriger
+cette lente dérive jusqu'à Do5 (38/39, un nouveau saut Do♯5 → Ré5 à 15,8 %) puis jusqu'à Mi5 (39/39, retenu). Les prises
+au-dessus de Mi5 sont inchangées, au bit près.
+
+### Les 40 liaisons vibrées, une à une (`liaisons.py`)
+
+Chaque défaut est comparé au milieu de notes vibrées tenues, **sans liaison** : au-delà du 95ᵉ centile de ce
+témoin, l'écart ne s'explique plus par le vibrato. Le timbre est corrigé de l'écart entre les deux mêmes notes
+jouées séparément.
+
+| Défaut au-delà du témoin | B | C0 | C | Lecture |
+|---|---|---|---|---|
+| Niveau | 12 | 7 | 7 / 40 | surtout autour de Ré4 et Ré5 ; parfois dans une même prise : c'est alors le vibrato du flûtiste |
+| Timbre | – | – | 21 / 40 | deux prises différentes sous la même liaison : limite de la banque |
+| Rupture du vibrato | 14 | 3 | 3 / 40 | Sol5→Sol6, Do6→Mi♭6, Do7→Do6 |
+| Double attaque | 14 | 8 | 5 / 40 | Mi4→Ré4, La4→Si4, Ré6→Ré5, Mi6→Do6, Do6→La6 |
+| Rupture de continuité | 2 | 3 | 3 / 40 | descentes vers Do6 depuis Ré6, Mi6 et Sol6 |
+| Aucun défaut | – | – | 12 / 40 | |
+
+La méthode du timbre a changé en cours d'analyse : B et C0 n'ont pas été recomptés pour lui. Ces chiffres disent
+ce qui dépasse le hasard, pas ce qui s'entend : seule l'écoute le dira. Les anciens indicateurs (creux, pic) restent en échec,
+mais ils échouent aussi sans aucune liaison (134/180 et 94/180). C a 4 creux conformes de moins que C0 et 2 pics de plus.
+
+**Aucune liaison n'est enregistrée dans la banque.** Le passage est un fondu de 21 ms entre deux notes jouées
+séparément : ce n'est pas un legato acoustique authentique, et l'écran « Ma flûte » le dit. Pour aller plus loin, il faut de
+nouvelles prises : intervalles liés enregistrés, au moins de la seconde à la quinte, en montant et en descendant, p et f.
 
 ## Échecs restants
 
 | Écart | Cause probable | Où | Piste |
 |---|---|---|---|
-| Centre spectral : 2 pas sur 39, dans le grave | changement de prise entre Do♯4 et Ré4, prises graves très différentes | `scripts/flute_library.py`, `brightnessTilt` | une prise par demi-ton dans le grave |
-| Durée des détachées : 9 sur 35 | prises détachées plus courtes que la note, ou prise tenue faute de mieux (tout sous Sol4, une fois sur cinq au-dessus) | `takeCost`, `playTake` | enregistrer des détachées graves |
-| Brillance f/p : 2 sur 16, dans l'aigu | au-dessus de Do♯6, presque toute l'énergie est dans la fondamentale | prises | aucune : l'écart (−0,7 %) est inaudible en principe |
-| Signal/bruit : 3 prises graves | fichiers presque sans silence, où le bruit se mesure mal : ce sont des bornes basses | `flute_library.py` | ces prises sont pénalisées dans le choix |
-| Flux spectral | passages plus courts (21 ms contre 28) et harmoniques aigus rétablis par la correction de salle ; à l'intérieur des notes, écart faible | `enterSlur` | à trancher à l'oreille |
+| Do♯4 → Ré4 : timbre au bord du seuil | prises Do4 et Mi4 différentes | prises | enregistrer Ré4 |
+| Liaisons vibrées | aucune liaison enregistrée | `enterSlur` | enregistrer des intervalles liés |
+| Durée de Fa♯5 p (+33 ms) | fin naturelle longue | prise Mi5 p | détachées p enregistrées à Mi5 et Mi6 |
+| Son restant : 1 sur 35 (−19,4 pour −20) | résonance de la prise et de la salle | prises | sans gravité en principe |
+| Brillance f/p : 3 sur 16, dans l'aigu | au-dessus de Do♯6, presque toute l'énergie est dans la fondamentale | prises | aucune (écart de −0,7 % au pire) |
+| Signal/bruit : 3 prises graves | fichiers presque sans silence, bruit mal mesurable | `flute_library.py` | ces prises sont pénalisées dans le choix |
+| Flux spectral, gamme lente | 0,105 (A), 0,160 (B), 0,183 (C) : timbre un peu plus changeant | `enterSlur` | à trancher à l'oreille |
 
-**Simulé, et annoncé comme tel** : mezzo-piano tenu ; forte vibré (prise mf éclaircie, préférée à la prise forte
-droite pour les notes longues) ; liaisons (aucune banque n'en contient).
+**Simulé, et annoncé comme tel** : mezzo-piano tenu ; forte vibré ; liaisons.
 
 ## Compatibilité réellement testée
 
 | Environnement | Ce qui a été fait | Résultat |
 |---|---|---|
 | Chromium (Playwright) | tous les scénarios ci-dessus | réussi |
-| Firefox 162, Linux | boutons réels, sortie audio analysée ; rendu comparé à Chromium | réussi : 0 clic, écart 0,3 à 0,8 dB |
-| WebKitGTK 2.52, Linux (moteur de la famille de Safari, pas Safari) | idem | réussi : 0 clic, écart 0,2 à 0,3 dB |
+| Firefox 162, Linux | boutons réels, sortie audio analysée ; hors ligne, serveur arrêté ; rendu comparé à Chromium | réussi : 0 clic, écart médian 0,1 à 0,4 dB |
+| WebKitGTK 2.52, Linux (famille de Safari, pas Safari) | boutons réels ; rendu comparé | réussi : 0 clic, écart médian 0,1 dB ; hors ligne non testé |
 | Safari, macOS | essai en cours | en cours |
 | Application Mac | essai en cours | en cours |
 | iPhone, iPad, Android, Windows | non testés | non testé |
 
 ## Niveau 3 : musical
 
-**Non évalué.** Aucune mesure ne le remplace. `livraison.py` produit le test à l'aveugle (20 paires par
-personne ; objectif : 10 personnes). Aucune réponse n'a encore été recueillie.
+**Non évalué.** Aucune mesure ne le remplace. `livraison.py` produit le test à l'aveugle (20 paires ; timbre, attaques,
+liaisons et nuances jugés séparément, impression d'entendre un vrai flûtiste notée de 1 à 5). `depouillement.py` réunit
+les réponses et refuse de conclure sous 10 personnes ou si la préférence est fragile. Aucune réponse n'a encore été recueillie.
