@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Écoute à l'aveugle — flûte</title>
+<style>
+  :root { color-scheme: light dark; --bg: #faf8f4; --ink: #22252b; --soft: #6a6f78; --line: #d8d4cb; --on: #2f5d50; --onink: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #17191c; --ink: #e9e7e2; --soft: #a0a4ab; --line: #3a3e45; --on: #8fc7b5; --onink: #10201b; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 16px 4rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 0.5rem; }
+  p { margin: 0.6rem 0; }
+  .soft { color: var(--soft); font-size: 0.92rem; }
+  button, textarea { font: inherit; color: inherit; }
+  button { min-height: 44px; padding: 0 1rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; cursor: pointer; }
+  button[aria-pressed="true"], button.main { background: var(--on); color: var(--onink); border-color: var(--on); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button:focus-visible, textarea:focus-visible { outline: 3px solid var(--on); outline-offset: 2px; }
+  .play { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin: 1rem 0; }
+  .play button { min-height: 72px; font-size: 1.1rem; }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 0.8rem 0; }
+  legend { float: left; width: 100%; padding: 0 0 0.4rem; }
+  .choice { clear: both; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; }
+  textarea { box-sizing: border-box; width: 100%; min-height: 4rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; }
+  progress { width: 100%; accent-color: var(--on); }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 0.4rem 0.6rem 0.4rem 0; border-bottom: 1px solid var(--line); }
+  .row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
+</style>
+<main id="app"></main>
+<script>
+  const SOUNDS = /*SONS*/{};
+  const QUESTIONS = [["global", "Lequel ressemble le plus à un flûtiste ?"], ["timbre", "Quel timbre préférez-vous ?"], ["nuances", "Quelles nuances sont les plus naturelles ?"], ["transitions", "Quels passages d'une note à l'autre sont les plus naturels ?"]];
+  const NAMES = { A: "ancien moteur", B: "version 0.8.0", C: "version 0.9.0" };
+  const app = document.getElementById("app");
+  const shuffle = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
+  const pairs = shuffle(Object.keys(SOUNDS).flatMap((phrase) => [["A", "C"], ["B", "C"]].map((p) => ({ phrase, sides: shuffle([...p]) }))));
+  const results = [];
+  let at = 0, audio = null;
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  function stop() { if (audio) audio.pause(); audio = null; }
+
+  function intro() {
+    app.replaceChildren(
+      el("h1", { textContent: "Quelle flûte sonne le plus vrai ?" }),
+      el("p", { textContent: `Vous allez comparer ${pairs.length} paires d'extraits. Dans chaque paire, la même musique est jouée deux fois, au même volume, par deux versions différentes.` }),
+      el("p", { textContent: "Mettez un casque ou de bonnes enceintes. Réécoutez autant que vous voulez. Si vous n'entendez pas de différence, choisissez « Pareil » : c'est une réponse utile." }),
+      el("p", { className: "soft", textContent: "Vos réponses restent sur cette page. À la fin, vous les copiez ou les téléchargez pour les rendre." }),
+      el("button", { className: "main", textContent: "Commencer", onclick: question }),
+    );
+  }
+
+  function question() {
+    stop();
+    if (at >= pairs.length) return end();
+    const { phrase, sides } = pairs[at];
+    const answer = {}, heard = new Set();
+    const next = el("button", { className: "main", textContent: at === pairs.length - 1 ? "Voir les résultats" : "Paire suivante", disabled: true });
+    const check = () => (next.disabled = heard.size < 2 || QUESTIONS.some(([k]) => !(k in answer)));
+    const plays = sides.map((key, i) => el("button", { textContent: `▶ Extrait ${i + 1}` }));
+    plays.forEach((b, i) => (b.onclick = () => {
+      const again = b.getAttribute("aria-pressed") === "true";
+      stop();
+      plays.forEach((p, k) => { p.setAttribute("aria-pressed", "false"); p.textContent = `▶ Extrait ${k + 1}`; });
+      if (again) return;
+      audio = new Audio("data:audio/mpeg;base64," + SOUNDS[phrase][sides[i]]);
+      audio.onended = () => { b.setAttribute("aria-pressed", "false"); b.textContent = `▶ Extrait ${i + 1}`; };
+      void audio.play();
+      heard.add(i); check();
+      b.setAttribute("aria-pressed", "true"); b.textContent = `■ Extrait ${i + 1}`;
+    }));
+    const fields = QUESTIONS.map(([k, label]) => {
+      const buttons = [["Extrait 1", sides[0]], ["Pareil", "="], ["Extrait 2", sides[1]]].map(([t, v]) => {
+        const b = el("button", { textContent: t });
+        b.setAttribute("aria-pressed", "false");
+        b.onclick = () => { answer[k] = v; buttons.forEach((o) => o.setAttribute("aria-pressed", String(o === b))); check(); };
+        return b;
+      });
+      return el("fieldset", {}, el("legend", { textContent: label }), el("div", { className: "choice" }, ...buttons));
+    });
+    const comment = el("textarea", { placeholder: "Facultatif : ce que vous avez remarqué" });
+    comment.setAttribute("aria-label", "Commentaire");
+    next.onclick = () => { results.push({ phrase, extrait1: sides[0], extrait2: sides[1], ...answer, commentaire: comment.value.trim() }); at++; question(); scrollTo(0, 0); };
+    app.replaceChildren(el("h1", { textContent: `Paire ${at + 1} sur ${pairs.length}` }), el("progress", { max: pairs.length, value: at }), el("div", { className: "play" }, ...plays), ...fields, comment, el("div", { className: "row" }, next));
+  }
+
+  function csv() {
+    const cols = ["phrase", "extrait1", "extrait2", ...QUESTIONS.map(([k]) => k), "commentaire"];
+    const q = (v) => `"${String(v).replaceAll('"', '""')}"`;
+    return [cols.join(";"), ...results.map((r) => cols.map((c) => q(r[c])).join(";"))].join("\n");
+  }
+  function end() {
+    const score = (k, a, b) => { const l = results.filter((r) => [r.extrait1, r.extrait2].includes(a)); const n = (v) => l.filter((r) => r[k] === v).length; return [n(b), n("="), n(a)]; };
+    const table = (a) => el("table", {}, el("tr", {}, ...["", "0.9.0", "pareil", a === "A" ? "ancien" : "0.8.0"].map((t) => el("th", { textContent: t }))), ...QUESTIONS.map(([k]) => el("tr", {}, el("th", { textContent: k }), ...score(k, a, "C").map((n) => el("td", { textContent: n })))));
+    const done = el("span", { className: "soft" });
+    app.replaceChildren(
+      el("h1", { textContent: "Merci. Voici ce que vous avez choisi" }),
+      el("p", { textContent: "Version 0.9.0 contre l'ancien moteur :" }), table("A"),
+      el("p", { textContent: "Version 0.9.0 contre la version 0.8.0 :" }), table("B"),
+      el("div", { className: "row" },
+        el("button", { className: "main", textContent: "Télécharger mes réponses", onclick: () => { const a = el("a", { href: URL.createObjectURL(new Blob(["\ufeff" + csv()], { type: "text/csv" })), download: `ecoute-${Date.now()}.csv` }); a.click(); } }),
+        el("button", { textContent: "Copier mes réponses", onclick: () => navigator.clipboard.writeText(csv()).then(() => (done.textContent = "Copié."), () => (done.textContent = "Copie refusée : utilisez le téléchargement.")) }), done),
+    );
+  }
+  intro();
+</script>
+</html>

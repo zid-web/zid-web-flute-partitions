@@ -15,7 +15,7 @@ import { SoundComparison } from "./SoundComparison";
 
 const NAMES: Record<Bank, string> = { vsco: "VSCO-2 CE (livrée)", philharmonia: "Philharmonia (la vôtre)" };
 const LIMITS: Record<Bank, string> = {
-  vsco: "une hauteur enregistrée sur quatre environ ; pas de mezzo-piano tenu (simulé entre p et mf) ; pas de détachées sous Sol4 ; aucune liaison enregistrée (le passage d'une note à l'autre est calculé).",
+  vsco: "une hauteur enregistrée sur quatre environ ; pas de mezzo-piano tenu (simulé entre p et mf) ; pas de détachées sous Sol4 (prises tenues raccourcies) ; aucune liaison enregistrée (le passage d'une note à l'autre est calculé).",
   philharmonia: "sons courts (1 à 2 s, prolongés pour les notes longues) ; sans vibrato ; aucune liaison enregistrée (le passage d'une note à l'autre est calculé).",
 };
 
@@ -41,7 +41,8 @@ function BankDetails({ bank, takes }: { bank: Bank; takes: FluteTake[] }) {
       <details>
         <summary>Couverture note par note</summary>
         <p className="muted">
-          Décalage en demi-tons de la prise jouée (0 = note enregistrée) ; ≈ nuance simulée : volume et brillance ajustés.
+          Décalage en demi-tons de la prise jouée (0 = note enregistrée) ; ≈ nuance simulée : volume et brillance ajustés ; ◦ prise
+          tenue raccourcie, faute de détachée enregistrée.
         </p>
         <div className="comparison-table bank-coverage">
           <table>
@@ -63,7 +64,7 @@ function BankDetails({ bank, takes }: { bank: Bank; takes: FluteTake[] }) {
                   <th scope="row">{midiToName(row.midi)}</th>
                   {row.cells.map((c) => (
                     <td key={c.style + c.dynamic}>
-                      {c.take ? `${c.shift > 0 ? "+" : c.shift < 0 ? "−" : ""}${Math.abs(c.shift)}${c.simulated ? " ≈" : ""}` : "✗"}
+                      {c.take ? `${c.shift > 0 ? "+" : c.shift < 0 ? "−" : ""}${Math.abs(c.shift)}${c.simulated ? " ≈" : ""}${c.replaced ? " ◦" : ""}` : "✗"}
                     </td>
                   ))}
                 </tr>
@@ -124,7 +125,8 @@ export function FluteBank() {
       <h2>🎧 Banque de flûte</h2>
       <p>
         « Écouter » joue de vraies prises d'une seule flûte traversière, du début à la fin du morceau. Attaque, souffle,
-        vibrato et fin de note sont ceux du flûtiste ; seule la coloration de la salle a été corrigée.
+        vibrato et fin de note sont ceux du flûtiste ; la coloration de la salle et les lentes dérives de justesse et de
+        volume ont été corrigées.
       </p>
       {count > 0 ? (
         <fieldset className="bank-choice">

@@ -321,6 +321,8 @@ export interface CoverageCell {
   shift: number;
   /** La nuance n'a pas été enregistrée ainsi : volume et brillance sont ajustés. */
   simulated: boolean;
+  /** Note détachée jouée par une prise tenue, faute de détachée à cette hauteur. */
+  replaced: boolean;
 }
 
 /** Prise jouée pour chaque demi-ton, jeu et nuance : rien n'est remplacé sans que ce soit dit. */
@@ -330,7 +332,7 @@ export function coverage(takes: readonly FluteTake[]): { midi: number; cells: Co
     const cells = COVERAGE_STYLES.flatMap((s) =>
       COVERAGE_DYNAMICS.map((d): CoverageCell => {
         const take = chooseTake(takes, { midi, velocity: d.velocity, ...s });
-        return { style: s.label, dynamic: d.label, take, shift: take ? midi - take.midi : 0, simulated: take !== undefined && isSimulated(take, d.velocity) };
+        return { style: s.label, dynamic: d.label, take, shift: take ? midi - take.midi : 0, simulated: take !== undefined && isSimulated(take, d.velocity), replaced: s.staccato && take !== undefined && take.kind !== "detachee" };
       }),
     );
     return { midi, cells };
