@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { fingeringFor } from "../lib/fingering";
 import { centsOff, midiToFreq, midiToName } from "../lib/notes";
 import { MicPitchSource, type PitchReading } from "../lib/pitch";
-import { FluteSynth } from "../lib/synth";
+import type { FlutePlayer } from "../lib/sampler";
+import { createFlute } from "../audio/createFlute";
+import { MultisampledFlute } from "../audio/MultisampledFlute";
 import { Fingering } from "./Fingering";
 
 interface NotePreset {
@@ -35,25 +37,29 @@ export function FluteExplorer({ onClose }: { onClose?: () => void }) {
   const [micReading, setMicReading] = useState<PitchReading | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
 
-  const synthRef = useRef<FluteSynth | null>(null);
+  const synthRef = useRef<Promise<FlutePlayer> | null>(null);
   const micSourceRef = useRef<MicPitchSource | null>(null);
 
-  // Initialisation paresseuse du synthé audio au clic
-  function getSynth(): FluteSynth {
+  // Vraie flûte, chargée au premier clic (dans le geste de l'utilisateur, exigé par Safari)
+  function getFlute(): Promise<FlutePlayer> {
     if (!synthRef.current) {
-      synthRef.current = new FluteSynth();
+      const ctx = new AudioContext();
+      void ctx.resume();
+      synthRef.current = createFlute(ctx);
     }
     return synthRef.current;
   }
 
   // Joue la note sélectionnée
-  function playNote(midi: number) {
+  async function playNote(midi: number) {
     setSelectedMidi(midi);
     setIsPlaying(true);
     try {
-      const synth = getSynth();
-      synth.play(midi, 0.85);
-      setTimeout(() => setIsPlaying(false), 850);
+      const flute = await getFlute();
+      if (flute instanceof MultisampledFlute) await flute.prepare([{ midi, seconds: 0.95 }]);
+      await flute.resume();
+      flute.play(midi, 0.95);
+      setTimeout(() => setIsPlaying(false), 950);
     } catch {
       setIsPlaying(false);
     }
@@ -92,7 +98,7 @@ export function FluteExplorer({ onClose }: { onClose?: () => void }) {
   useEffect(() => {
     return () => {
       micSourceRef.current?.stop();
-      synthRef.current?.close();
+      void synthRef.current?.then((f) => f.close());
     };
   }, []);
 

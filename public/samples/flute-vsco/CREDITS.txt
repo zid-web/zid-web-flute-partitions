@@ -1,0 +1,6 @@
+Prises de flûte traversière : VSCO-2 Community Edition, Versilian Studios
+(https://github.com/sgossner/VSCO-2-CE), instrument « Flute », jeux susNV, susvib, stac et expvib.
+Licence : CC0 1.0 Universel (domaine public).
+Préparées avec scripts/flute_library.py (silence retiré, grondement coupé, lente
+dérive de justesse et de volume retirée, coloration de la salle corrigée par un filtre fixe par prise,
+volume égalisé, FLAC stéréo). Attaques, souffle, vibrato et fins de note sont ceux du flûtiste.

@@ -47,12 +47,38 @@ function isTieContinuation(note: Note): boolean {
 }
 
 /**
+ * OSMD ne retire jamais son écouteur de redimensionnement : chaque partition ouverte restait en
+ * mémoire (environ 9 Mo pour quelques pages). Même comportement ici, avec de quoi le retirer.
+ */
+class Display extends OpenSheetMusicDisplay {
+  // posé par `handleResize`, que le constructeur d'OSMD appelle : pas de valeur initiale ici
+  declare stopResize?: () => void;
+
+  protected override handleResize(start: () => void, end: () => void): void {
+    let timer = 0;
+    const onResize = () => {
+      if (!this.AutoResizeEnabled) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(end, 200);
+    };
+    window.addEventListener("resize", onResize);
+    this.stopResize = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
+    this.resizeHandlerAttached = true;
+    window.setTimeout(start, 0);
+    window.setTimeout(end, 1);
+  }
+}
+
+/**
  * Enveloppe OSMD : rendu de la partition, curseur et coloration des notes.
  * Le curseur parcourt chaque position rythmique ; on ne garde que celles où
  * une nouvelle note doit être attaquée (pas les silences ni les notes liées).
  */
 export class ScoreController {
-  readonly osmd: OpenSheetMusicDisplay;
+  readonly osmd: Display;
   steps: ScoreStep[] = [];
   /** Tempo écrit au début du morceau, en noires par minute (120 sans indication, comme MuseScore). */
   tempo = DEFAULT_QPM;
@@ -69,7 +95,7 @@ export class ScoreController {
   private cursorIndex = 0;
 
   constructor(container: HTMLElement) {
-    this.osmd = new OpenSheetMusicDisplay(container, {
+    this.osmd = new Display(container, {
       autoResize: true,
       backend: "svg",
       drawTitle: true,
@@ -233,6 +259,7 @@ export class ScoreController {
   }
 
   dispose(): void {
+    this.osmd.stopResize?.();
     this.osmd.clear();
   }
 }

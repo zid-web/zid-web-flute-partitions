@@ -1,0 +1,166 @@
+{
+ "test": "21935b",
+ "paires": 20,
+ "codes": {
+  "de8bcb": {
+   "extrait": "menuet",
+   "version": "C"
+  },
+  "48f5ec": {
+   "extrait": "menuet",
+   "version": "B"
+  },
+  "e22985": {
+   "extrait": "habanera",
+   "version": "C"
+  },
+  "d2cee1": {
+   "extrait": "habanera",
+   "version": "B"
+  },
+  "9c1d64": {
+   "extrait": "contraste",
+   "version": "C"
+  },
+  "d63d3a": {
+   "extrait": "contraste",
+   "version": "B"
+  },
+  "c0a82f": {
+   "extrait": "variation",
+   "version": "C"
+  },
+  "b85566": {
+   "extrait": "variation",
+   "version": "B"
+  },
+  "f81db8": {
+   "extrait": "grace",
+   "version": "C"
+  },
+  "c11e58": {
+   "extrait": "grace",
+   "version": "B"
+  },
+  "0ed100": {
+   "extrait": "nuances",
+   "version": "C"
+  },
+  "efd419": {
+   "extrait": "nuances",
+   "version": "B"
+  },
+  "341139": {
+   "extrait": "aigu",
+   "version": "C"
+  },
+  "d94731": {
+   "extrait": "aigu",
+   "version": "B"
+  },
+  "8c7f17": {
+   "extrait": "grave",
+   "version": "C"
+  },
+  "8b1819": {
+   "extrait": "grave",
+   "version": "B"
+  },
+  "b4b679": {
+   "extrait": "tenues",
+   "version": "C"
+  },
+  "b74182": {
+   "extrait": "tenues",
+   "version": "B"
+  },
+  "da9d20": {
+   "extrait": "liaisons-medium",
+   "version": "C"
+  },
+  "6e0df1": {
+   "extrait": "liaisons-medium",
+   "version": "B"
+  },
+  "c077b0": {
+   "extrait": "liaisons-aigu",
+   "version": "C"
+  },
+  "409b84": {
+   "extrait": "liaisons-aigu",
+   "version": "B"
+  },
+  "02c3ce": {
+   "extrait": "detachees",
+   "version": "C"
+  },
+  "5066fb": {
+   "extrait": "detachees",
+   "version": "B"
+  },
+  "5c3e29": {
+   "extrait": "gamme",
+   "version": "C"
+  },
+  "0a54c4": {
+   "extrait": "gamme",
+   "version": "B"
+  },
+  "1e815d": {
+   "extrait": "menuet",
+   "version": "C"
+  },
+  "4dbe9e": {
+   "extrait": "menuet",
+   "version": "A"
+  },
+  "da668e": {
+   "extrait": "habanera",
+   "version": "C"
+  },
+  "19d701": {
+   "extrait": "habanera",
+   "version": "A"
+  },
+  "e8e6a3": {
+   "extrait": "grace",
+   "version": "C"
+  },
+  "29a6a8": {
+   "extrait": "grace",
+   "version": "A"
+  },
+  "22d989": {
+   "extrait": "nuances",
+   "version": "C"
+  },
+  "e91f34": {
+   "extrait": "nuances",
+   "version": "A"
+  },
+  "1f0505": {
+   "extrait": "tenues",
+   "version": "C"
+  },
+  "a2d7f5": {
+   "extrait": "tenues",
+   "version": "A"
+  },
+  "385620": {
+   "extrait": "grace",
+   "version": "C"
+  },
+  "284819": {
+   "extrait": "grace",
+   "version": "C"
+  },
+  "8c170f": {
+   "extrait": "habanera",
+   "version": "C"
+  },
+  "f37fd3": {
+   "extrait": "habanera",
+   "version": "C"
+  }
+ }
+}
