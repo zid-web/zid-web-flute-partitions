@@ -208,7 +208,7 @@ export function equivalentTakes(takes: readonly FluteTake[], n: NoteRequest): Fl
   if (!best) return [];
   const b = best;
   const same = [...costs.keys()].filter(
-    (t) => t !== b && t.kind === b.kind && t.velocity === b.velocity && costs.get(t)! <= bestCost + (t.midi === b.midi ? 0.4 : 0.1),
+    (t) => t !== b && t.bank === b.bank && t.kind === b.kind && t.velocity === b.velocity && costs.get(t)! <= bestCost + (t.midi === b.midi ? 0.4 : 0.1),
   );
   return [b, ...same];
 }
@@ -228,13 +228,19 @@ export function chooseTake(takes: readonly FluteTake[], n: NoteRequest, turn = 0
  *    prise garde au contraire son timbre, d'où une marche à chaque changement de prise.
  */
 export function brightnessTilt(t: FluteTake, midi: number, velocity: number): { dynamic: number; pitch: number } {
-  const slope = Math.max(0.4, 3.2 - (4.5 * (midi - 78)) / 18);
+  const slope = dynamicSlope(midi);
   const gap = velocity - t.velocity;
   return {
     dynamic: isSimulated(t, velocity) ? Math.max(-6, Math.min(6, (slope * gap) / 24)) : 0,
     pitch: (t.midi - midi) * Math.max(1.2, Math.min(2.1, 1.2 + 0.06 * (76 - midi))),
   };
 }
+
+/** Éclaircissement (dB) par cran de nuance (24 de force MIDI). */
+const dynamicSlope = (midi: number) => Math.max(0.4, 3.2 - (4.5 * (midi - 78)) / 18);
+
+/** Un son enflé de `db` par le phrasé s'éclaircit aussi, comme entre deux nuances (24 de force = 8,4 dB). */
+export const phraseTilt = (midi: number, db: number) => (dynamicSlope(midi) * db) / 8.4;
 
 /** Coude du filtre d'éclaircissement, en multiples de la fondamentale. */
 export const TILT_CORNER = 2;

@@ -1,3 +1,4 @@
+import type { Shape } from "./phrasing";
 import { midiToFreq } from "./notes";
 
 /**
@@ -42,6 +43,8 @@ export interface ScheduledNote {
   slurred?: boolean;
   /** AMÉLIORATION #6 — accent écrit : prise forte de « Ma flûte ». */
   accent?: boolean;
+  /** Phrasé : volume ajouté (dB) au début, vers le milieu et à la fin de la note. */
+  shape?: Shape;
 }
 
 /**

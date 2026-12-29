@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { midiToFreq } from "../../lib/notes";
 import { readPhilharmoniaZip } from "../philharmonia";
 import { analyseSound, spectrogram, timbreDistance } from "../qualityAnalyzer";
-import { evenSpan, measureTake } from "../takeAnalysis";
+import { cleanEnd, evenSpan, fadeEnd, findVibrato, measureTake } from "../takeAnalysis";
 import { type Voice, VoiceManager } from "../VoiceManager";
 
 const RATE = 44100;
@@ -106,5 +106,61 @@ describe("passage régulier d'une prise détachée", () => {
   });
   it("rien à répéter dans une prise trop courte", () => {
     expect(evenSpan(new Float32Array(3), 0.01, 0.05, 0.06)).toBeUndefined();
+  });
+});
+
+describe("vibrato d'une prise importée", () => {
+  const R = 44100;
+  /** Note de 1,2 s dont la hauteur ondule de ±`depth` cents, `speed` fois par seconde, et dérive. */
+  const tone = (hz: number, depth: number, speed = 5, drift = 0, seconds = 1.2) => {
+    let phase = 0;
+    return Float32Array.from({ length: R * seconds }, (_, i) => {
+      const cents = depth * Math.sin((2 * Math.PI * speed * i) / R) + (drift * i) / R;
+      phase += (2 * Math.PI * hz * Math.pow(2, cents / 1200)) / R;
+      return 0.2 * Math.sin(phase) + 0.1 * Math.sin(2 * phase) + 0.05 * Math.sin(3 * phase);
+    });
+  };
+  it("le reconnaît dans le grave et l'aigu, avec ses sommets", () => {
+    for (const hz of [262, 880, 2093]) {
+      const v = findVibrato(tone(hz, 12), R, hz, 0.1, 1.1)!;
+      expect(v, `${hz}`).toBeDefined();
+      expect(v.depth).toBeGreaterThan(8);
+      expect(v.depth).toBeLessThan(14);
+      // sommets de la sinusoïde : 0,05 s puis toutes les 0,2 s
+      for (const p of v.peaks) expect(Math.abs(((p - 0.05 + 0.1) % 0.2) - 0.1)).toBeLessThan(0.02);
+      expect(v.peaks.length).toBeGreaterThanOrEqual(4);
+    }
+  });
+  it("ne prend pas pour du vibrato un son droit, une dérive ou une note trop brève", () => {
+    expect(findVibrato(tone(523, 0), R, 523, 0.1, 1.1)).toBeUndefined();
+    expect(findVibrato(tone(523, 3), R, 523, 0.1, 1.1)).toBeUndefined();
+    expect(findVibrato(tone(523, 0, 5, 40), R, 523, 0.1, 1.1)).toBeUndefined();
+    expect(findVibrato(tone(523, 12), R, 523, 0.1, 0.4)).toBeUndefined();
+  });
+});
+
+describe("fin d'un enregistrement importé", () => {
+  const R = 44100;
+  /** Note qui s'éteint, puis saut de l'onde à 0,5 s et résidu, puis zéros. */
+  const cut = (jump: boolean) =>
+    Float32Array.from({ length: 0.6 * R }, (_, i) => {
+      const t = i / R;
+      if (t > 0.55) return 0;
+      const level = t < 0.3 ? 0.4 : 0.4 * Math.exp(-(t - 0.3) * 8);
+      return level * Math.sin(2 * Math.PI * 784 * t + (jump && t >= 0.5 ? 2 : 0));
+    });
+  it("s'arrête avant une coupure de montage", () => {
+    const x = cut(true);
+    const last = cleanEnd(x, R, 0.35);
+    expect(last / R).toBeGreaterThan(0.498);
+    expect(last / R).toBeLessThan(0.5001);
+    const before = x[Math.round(0.4 * R)];
+    fadeEnd(x, R, last);
+    expect(Math.abs(x[last])).toBe(0);
+    expect(x[last + 10]).toBe(0);
+    expect(x[Math.round(0.4 * R)]).toBe(before);
+  });
+  it("garde toute la résonance d'un enregistrement sain", () => {
+    expect(cleanEnd(cut(false), R, 0.35) / R).toBeGreaterThan(0.549);
   });
 });

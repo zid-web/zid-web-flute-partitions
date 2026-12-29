@@ -3,6 +3,7 @@ import { midiToFreq, midiToName } from "./notes";
 import { type Dynamic, MY_FLUTE_REACH, NOISE_WARNING_DB, type StoredTake, takeDynamic, takeSlot } from "./myFlute";
 import { REVERB_DRY, REVERB_WET } from "./roomImpulse";
 import { type Contour, levelAt, type VibratoMode, noteExpression, releaseFor, segmentCurves, vibratoContour } from "./fluteExpression";
+import { dbToGain, type Shape, shapeAt } from "./phrasing";
 import { dynamicGain, type ScheduledNote } from "./synth";
 
 /**
@@ -195,6 +196,8 @@ export interface NoteDiagnostic {
   /** Banque multi-échantillonnée : prise jouée et son vibrato, en clair. */
   source?: string;
   vibrato?: string;
+  /** Phrasé (dB au début, au milieu, à la fin). */
+  phrase?: Shape;
 }
 
 /**
@@ -224,6 +227,7 @@ export function describeNote(d: NoteDiagnostic): string {
     `${midiToName(d.midi)} ← ${source}`,
     shift,
     `vélocité ${Math.round(d.velocity)}`,
+    ...(d.phrase ? [`phrasé ${d.phrase.map((v) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1).replace(".", ",")}`).join(" → ")} dB`] : []),
     `${d.duration.toFixed(2)} s`,
     `boucle ${d.loop ? "oui" : "non"}`,
     d.vibrato ? d.vibrato : d.synthVibrato ? "vibrato de synthèse (superposé)" : d.mine ? "vibrato naturel (tel quel)" : "vibrato enregistré (retardé)",
@@ -473,7 +477,7 @@ export class SampledFlute implements FlutePlayer {
       // `previous` : dernière note du morceau précédent (mélodie programmée par morceaux)
       const prev = i === 0 ? previous : notes[i - 1];
       const slurredIn = prev !== undefined && (prev.slurred ?? adjacent(prev, n));
-      this.note(n.midi, t0 + n.start, n.duration, legato, slurredIn, n.velocity, n.gate, prev?.midi, n.accent);
+      this.note(n.midi, t0 + n.start, n.duration, legato, slurredIn, n.velocity, n.gate, prev?.midi, n.accent, n.shape);
     });
     return t0;
   }
@@ -539,6 +543,7 @@ export class SampledFlute implements FlutePlayer {
     gate?: number,
     prevMidi?: number,
     accent?: boolean,
+    phrase?: Shape,
   ): { loop: boolean } | undefined {
     const source = chooseSource(midi, this.myNotes, this.notes);
     if (source.missing && !this.missing.has(midi)) {
@@ -575,7 +580,7 @@ export class SampledFlute implements FlutePlayer {
     // Enveloppe : attaque, enflement des notes longues, extinction.
     const env = c.createGain();
     const shape = new Float32Array(Math.max(2, Math.ceil(sounding / 0.02) + 1));
-    for (let i = 0; i < shape.length; i++) shape[i] = level * levelAt(ex, (i * sounding) / (shape.length - 1), sounding);
+    for (let i = 0; i < shape.length; i++) shape[i] = level * levelAt(ex, (i * sounding) / (shape.length - 1), sounding) * (phrase ? dbToGain(shapeAt(phrase, i / (shape.length - 1))) : 1);
     env.gain.setValueAtTime(0, t);
     env.gain.linearRampToValueAtTime(shape[0], t + ex.attack);
     if (sounding > ex.attack + 0.05) env.gain.setValueCurveAtTime(shape.subarray(1), t + ex.attack + 0.01, sounding - ex.attack - 0.015);
@@ -662,6 +667,7 @@ export class SampledFlute implements FlutePlayer {
         peak: mine ? mine.peak : this.referencePeak(buffer),
         gainDb: mine?.gainDb,
         noiseDb: mine?.noiseDb,
+        phrase,
       });
     }
     return { loop: looped };

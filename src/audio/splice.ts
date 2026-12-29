@@ -67,6 +67,20 @@ export function fades(match: number): { in: Float32Array; out: Float32Array } {
   return match > 0.6 ? LINEAR : POWER;
 }
 
+/**
+ * Creux du son au passage d'une note liée à l'autre (gain au plus bas). Un vrai flûtiste en a toujours
+ * un : 8,5 dB en médiane d'une note à la voisine, 9,6 dB à la tierce ou quarte, 11,6 dB au-delà, le son
+ * restant 45 ms sous −3 dB (`bench/phrases_reelles.py`). Sans lui, la liaison glisse comme un orgue. On
+ * reste un peu en deçà, et moins encore dans un trait rapide où les creux se suivraient.
+ */
+export function slurDip(interval: number, seconds: number): number {
+  const size = Math.abs(interval);
+  const db = size <= 2 ? 6 : size <= 5 ? 7 : 8.5;
+  return Math.pow(10, (-db * Math.max(0.35, Math.min(1, seconds / 0.25))) / 20);
+}
+/** Durée (s) de la descente avant le passage, et de la remontée après. */
+export const DIP_TIME = 0.025;
+
 /** Volume autour d'un instant, relatif au volume moyen de la prise (fenêtre assez longue pour garder le vibrato). */
 export function localLevel(levels: Float32Array, step: number, at: number, width = 0.24): number {
   const a = Math.max(0, Math.floor((at - width / 2) / step));

@@ -145,7 +145,8 @@ nouvelles prises : intervalles liés enregistrés, au moins de la seconde à la 
 | WebKitGTK 2.52, Linux (famille de Safari, pas Safari) | boutons réels ; rendu comparé | réussi : 0 clic, écart médian 0,1 dB ; hors ligne non testé |
 | Safari 27.2, macOS 15.8.3 Intel | boutons réels, sortie audio analysée ; hors ligne, serveur arrêté ; rendu comparé | réussi : 0 clic, 80 prises gardées, écart médian ≤ 0,1 dB |
 | Application Mac, macOS 15.8.3 Intel | en ligne, puis ses serveurs rendus injoignables : 94 prises décodées, écran « Ma flûte », morceau entier, arrêt et 5 relances | réussi : 0 clic, 0 erreur, relance en 73 à 122 ms |
-| Mac Apple Silicon ; import Philharmonia dans Safari et l'application Mac | non testés | non testé |
+| Application Mac 0.9.0, Apple M1 | installée par l'utilisateur : morceau entier, données conservées, hors ligne, import du zip Philharmonia | réussi, constaté par l'utilisateur (pas de mesure du signal) |
+| Import Philharmonia dans Safari | non testé | non testé |
 | iPhone, iPad, Android, Windows | non testés | non testé |
 
 L'application Mac d'essai contient un script qui appuie sur les boutons, absent de la version livrée. Le Mac de
@@ -153,6 +154,35 @@ GitHub n'a pas de haut-parleur : le signal est mesuré, pas écouté.
 
 ## Niveau 3 : musical
 
-**Non évalué** : aucune réponse n'a encore été recueillie, et aucune mesure ne la remplace. Le test d'écoute
+**Pas atteint.** Premier retour, celui de l'utilisateur sur la 0.9.0 : « le son ne s'est pas amélioré pourtant ». Aucune
+réponse au test d'écoute n'a encore été recueillie, et aucune mesure ne la remplace. Le test d'écoute
 (`ecoute.py`, `ecoute.html`, `depouillement.py`), sa couverture des défauts ci-dessus (`couverture.py`) et le bilan en
 trois parties sont dans `RAPPORT.md`.
+
+## 0.10.0 : liaisons et phrasé, d'après un vrai flûtiste
+
+Mesuré le 29 décembre 2026 (Chromium). Modèle : 7 phrases liées du Philharmonia (mezzo-forte), relevées par
+`phrases_reelles.py` ; le moteur rejoue **les mêmes notes aux mêmes instants**, et le même relevé est fait sur son rendu.
+
+| | Vrai flûtiste | 0.9.0 VSCO | 0.9.0 Philharmonia | 0.10.0 VSCO |
+|---|---|---|---|---|
+| Creux au passage d'une note liée, médiane (dB) | −9,7 | −1,6 | −3,4 | −7,5 |
+| Temps passé sous −3 dB (ms) | 45 | 0 | 10 | 45 |
+| Volume selon la hauteur (dB par demi-ton) | +0,35 | +0,09 | +0,17 | +0,27 (phrasé) |
+
+**Un critère était faux.** Le cahier des charges demandait un creux ≤ 3 dB dans les liaisons, comme dans une note tenue. Le
+flûtiste en fait 9,7 : ses doigts bougent. En visant 3 dB, les versions précédentes rendaient les liaisons trop lisses. La
+0.10.0 échoue donc exprès à cet indicateur (0 / 40, creux médian 8,1 dB en son droit et 8,8 en son vibré) et à l'indicateur
+« creux » de `liaisons.py` (40 / 40 au-delà du témoin, contre 3). Les réattaques parasites tombent de 5 à 1. Tous les
+autres indicateurs à cible de `measure.py` sont inchangés ou meilleurs, sans clic.
+
+**Phrasé** (`src/lib/phrasing.ts`, réglable dans le lecteur) : seule la pente du volume avec la hauteur est mesurée. L'arche des
+phrases, les appuis, la respiration (0,18 s au plus) et l'élargissement final sont des choix d'interprétation prudents : ces
+exercices ne permettent pas de les mesurer. Menuet : volume réparti entre −3,1 et +2,8 dB (5–95 %), durée 27,7 → 28,2 s.
+
+**Philharmonia, deux défauts corrigés.** Les prises vibrées étaient annoncées et traitées « sans vibrato » : le vibrato est
+maintenant écouté dans chaque prise (143 des 147 prises que l'analyse indépendante mesure au-dessus de ±8 cents sont reconnues ; 1 des
+178 sous ±4 cents l'est à tort). Et 176 prises sur 368 contrôlées ont une cassure de montage dans leur résonance, d'où un
+claquement après la note (6 dans le menuet et la habanera) : la résonance s'arrête juste avant, 0 clic.
+
+Limites : un seul flûtiste, des exercices (pas un morceau), et **personne n'a encore écouté la 0.10.0**.
