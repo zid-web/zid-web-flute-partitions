@@ -8,8 +8,10 @@ Trois questions différentes, trois parties séparées. Une partie réussie ne d
 | 2. Mesures acoustiques | le signal est propre, juste, régulier | réussi, sauf les écarts listés |
 | 3. Appréciations des auditeurs | on croit entendre un flûtiste | **non évalué** |
 
-**La 0.9.0 n'est pas publiée tant que la partie 3 n'est pas concluante et que l'accord n'est pas donné.** Le moteur est
-gelé depuis le commit 8701bd0 : il ne change pas pendant l'évaluation, sauf défaut bloquant.
+**La 0.9.0 a été publiée le 28 décembre 2026, à la demande de l'utilisateur et sans que la partie 3 soit conclue.** Son
+premier auditeur, l'utilisateur, juge que **le son ne s'est pas amélioré** par rapport à la 0.8.0. Les mesures de la partie 2
+s'étaient pourtant améliorées : elles ne prédisent pas l'oreille. Le test à 10 auditeurs est suspendu, et la 0.10.0
+travaille autre chose : les liaisons et le phrasé (`RESULTATS.md`, « 0.10.0 »).
 
 ## 1. Résultats techniques
 
@@ -18,7 +20,8 @@ Détail dans `RESULTATS.md`, niveau 1 et compatibilité.
 - Tests automatiques, types et construction : tous réussis.
 - 30 minutes de lecture continue : aucun arrêt, clic ni erreur, mémoire stable.
 - Testé en ligne et hors ligne : Chromium, Firefox 162, Safari 27.2 et application Mac (macOS 15.8.3, Intel). WebKitGTK : en ligne seulement.
-- **Non testé** : Mac Apple Silicon, iPhone, iPad, Android, Windows ; import Philharmonia dans Safari et l'application Mac.
+- Mac Apple M1, application 0.9.0, constaté par l'utilisateur : un morceau entier, partitions et « Ma flûte » conservées, hors ligne, import Philharmonia.
+- **Non testé** : iPhone, iPad, Android, Windows ; import Philharmonia dans Safari.
 
 ## 2. Mesures acoustiques
 

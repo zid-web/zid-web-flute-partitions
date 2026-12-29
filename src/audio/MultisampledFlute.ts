@@ -6,7 +6,9 @@
  *  - Fin : on rejoint la vraie fin de la même prise, avec sa résonance.
  *  - Liaison : aucune banque ne contient de liaison enregistrée. Les deux prises passent ensemble
  *    d'une hauteur à l'autre, en phase, en 30 ms (durée des vraies liaisons mesurées : 20 ms en
- *    médiane, 70 ms au plus long), sans nouvelle attaque ; phrase et vibrato continuent.
+ *    médiane, 70 ms au plus long), sans nouvelle attaque, avec le léger creux qu'ont les vraies
+ *    liaisons (`slurDip`) ; phrase et vibrato continuent.
+ *  - Phrasé : le volume suit la courbe calculée par `lib/phrasing.ts`, à l'intérieur des notes aussi.
  *
  * Seuls les nœuds natifs servent (AudioBufferSourceNode, GainNode, ConvolverNode) : ils tournent déjà
  * dans le fil audio du navigateur ; un AudioWorklet n'apporterait rien à une lecture d'échantillons.
@@ -16,11 +18,12 @@
  */
 import type { PianoNote } from "../lib/accompaniment";
 import { midiToFreq } from "../lib/notes";
+import { dbToGain, SHAPE_MIDDLE } from "../lib/phrasing";
 import { REVERB_DRY, REVERB_WET } from "../lib/roomImpulse";
 import { chooseSource, emitDiagnostic, type FlutePlayer, roomImpulse, sampleGain, type SampledFlute, softClipCurve } from "../lib/sampler";
 import { dynamicGain, type ScheduledNote } from "../lib/synth";
-import { type Bank, brightnessTilt, chooseTake, describeTake, equivalentTakes, type FluteTake, loopEnd, MAX_SHIFT, type NoteRequest, playbackRate, SHORT_FADE, SLUR_SKIP, stretch, TILT_CORNER, tiltLoudness } from "./fluteLibrary";
-import { entryPoint, fades, heardEnd, heardStart, LEVEL_WIDTH, localLevel, loudest, phaseShift, type Spot } from "./splice";
+import { type Bank, brightnessTilt, chooseTake, describeTake, equivalentTakes, type FluteTake, loopEnd, MAX_SHIFT, type NoteRequest, phraseTilt, playbackRate, SHORT_FADE, SLUR_SKIP, stretch, TILT_CORNER, tiltLoudness } from "./fluteLibrary";
+import { DIP_TIME, entryPoint, fades, heardEnd, heardStart, LEVEL_WIDTH, localLevel, loudest, phaseShift, slurDip, type Spot } from "./splice";
 import { LEVEL_STEP, type LoadedTake, TakeStore } from "./takeStore";
 import { VoiceManager } from "./VoiceManager";
 
@@ -70,6 +73,9 @@ interface OpenNote {
   end: number;
   /** Gain de la note, hors volume propre de la prise. */
   gain: number;
+  sounding: number;
+  /** Gain du phrasé à la fin de la note. */
+  phraseEnd: number;
   segments: Segment[];
   sources: AudioBufferSourceNode[];
   /** Gain de sortie : c'est lui que la note suivante éteint. */
@@ -188,8 +194,13 @@ export class MultisampledFlute implements FlutePlayer {
   async prepare(notes: readonly PieceNote[], speeds: number[] = [1], onProgress?: (done: number, total: number) => void): Promise<void> {
     const played = notes.filter((n) => !this.playedByMine(n.midi));
     // la note précédente décide de l'entrée liée : on prépare la mélodie entière
-    const needed = takesForPiece(this.store.takes, played.length === notes.length ? notes : [...played, ...notes], speeds);
-    await this.store.loadAll(needed, onProgress);
+    const asked = played.length === notes.length ? notes : [...played, ...notes];
+    // prises importées : on n'apprend qu'en les lisant lesquelles sont vibrées, et le choix peut changer
+    for (let pass = 0; pass < 4; pass++) {
+      const needed = takesForPiece(this.store.takes, asked, speeds);
+      if (pass && needed.every((t) => this.store.get(t.id))) break;
+      await this.store.loadAll(needed, onProgress);
+    }
     const available = this.store.available;
     const silent = played.find((n) => !available.some((t) => Math.abs(t.midi - n.midi) <= MAX_SHIFT));
     if (silent) throw new Error("Enregistrements de flûte indisponibles (première écoute hors ligne ?).");
@@ -301,7 +312,8 @@ export class MultisampledFlute implements FlutePlayer {
     const { take, gain } = loaded;
     const rate = playbackRate(take, n.midi);
     const { dynamic: simulated, pitch } = brightnessTilt(take, n.midi, force * 127);
-    const tilt = simulated + pitch;
+    const phrase = n.shape;
+    const tilt = simulated + pitch + (phrase ? phraseTilt(n.midi, (phrase[0] + phrase[1] + phrase[2]) / 3) : 0);
     const level = gain * sampleGain(n.midi) * dynamicGain(velocity) * Math.pow(10, -tiltLoudness(loaded.harmonics, tilt) / 20);
     const end = t + sounding;
     const hold = legato ? LEGATO_RESERVE : 0;
@@ -311,7 +323,15 @@ export class MultisampledFlute implements FlutePlayer {
     const out = c.createGain();
     // muet jusqu'à la première consigne : sinon un échantillon passe à plein volume (clic)
     env.gain.value = 0;
-    env.connect(out).connect(this.bus);
+    const line = c.createGain();
+    if (phrase) {
+      const from = Math.max(c.currentTime, t);
+      line.gain.value = dbToGain(phrase[0]);
+      line.gain.setValueAtTime(dbToGain(phrase[0]), from);
+      line.gain.linearRampToValueAtTime(dbToGain(phrase[1]), from + SHAPE_MIDDLE * sounding);
+      line.gain.linearRampToValueAtTime(dbToGain(phrase[2]), from + sounding);
+    }
+    env.connect(line).connect(out).connect(this.bus);
     let entry: AudioNode = env;
     if (Math.abs(tilt) > 0.3) {
       const shelf = c.createBiquadFilter();
@@ -336,7 +356,7 @@ export class MultisampledFlute implements FlutePlayer {
       start = Math.max(c.currentTime, t - SLUR_TIME / 2);
       const interval = last ? n.midi - last.midi : 0;
       if (last && Math.abs(interval) <= GLIDE_MAX) glide = interval;
-      ({ pos, reached } = this.enterSlur(loaded, rate, start, sounding + hold, glide, last, (at) => level / playedLevel(at), env));
+      ({ pos, reached } = this.enterSlur(loaded, rate, start, sounding + hold, glide, last, (at) => level / playedLevel(at), env, last ? slurDip(interval, Math.min(sounding, last.sounding)) : 1, phrase ? dbToGain(phrase[0]) : 1));
     } else {
       // le son atteint la moitié de son volume à l'instant écrit
       const heard = playedLevel(take.attack + 0.01);
@@ -376,7 +396,7 @@ export class MultisampledFlute implements FlutePlayer {
       },
     };
     this.voices.add(voice, c.currentTime);
-    this.open.set(part, { loaded, midi: n.midi, velocity, rate, end, gain: reached, segments: played.segments, sources: played.sources, out });
+    this.open.set(part, { loaded, midi: n.midi, velocity, rate, end, gain: reached, sounding, phraseEnd: phrase ? dbToGain(phrase[2]) : 1, segments: played.segments, sources: played.sources, out });
 
     emitDiagnostic(() => ({
       at: t,
@@ -391,6 +411,7 @@ export class MultisampledFlute implements FlutePlayer {
       synthVibrato: false,
       missing: this.usesMyFlute,
       source: describeTake(take) + (simulated ? ` (nuance simulée, brillance ${simulated > 0 ? "+" : ""}${simulated.toFixed(1)} dB)` : ""),
+      phrase,
       vibrato: take.kind === "vibrato" ? "vibrato du flûtiste" : "sans vibrato",
     }));
   }
@@ -399,7 +420,7 @@ export class MultisampledFlute implements FlutePlayer {
    * Relaie la note précédente : renvoie la position d'entrée dans la nouvelle prise, programme son
    * entrée et la sortie de l'autre.
    */
-  private enterSlur(l: LoadedTake, rate: number, start: number, seconds: number, glide: number, last: OpenNote | undefined, gainFrom: (pos: number) => number, env: GainNode): { pos: number; reached: number } {
+  private enterSlur(l: LoadedTake, rate: number, start: number, seconds: number, glide: number, last: OpenNote | undefined, gainFrom: (pos: number) => number, env: GainNode, dip: number, phraseStart: number): { pos: number; reached: number } {
     const { take } = l;
     const held = { from: take.ready + SLUR_SKIP, to: take.end - 0.05, vib: take.vib };
     const center = start + SLUR_TIME / 2;
@@ -425,18 +446,22 @@ export class MultisampledFlute implements FlutePlayer {
     }
     const shape = fades(match);
     if (last) {
-      last.out.gain.setValueCurveAtTime(shape.out, start, SLUR_TIME);
+      last.out.gain.setValueAtTime(1, Math.max(0, start - DIP_TIME));
+      last.out.gain.linearRampToValueAtTime(dip, start);
+      last.out.gain.setValueCurveAtTime(scaled(shape.out, dip), start, SLUR_TIME);
       this.stopSources(last, start + SLUR_TIME + 0.01);
     }
     // on reprend au volume où la note d'avant s'arrête, puis on rejoint celui de la nuance écrite
     const reached = gainFrom(pos);
     let from = reached;
     if (last && where && lastPos !== undefined) {
-      const heard = last.gain * where.volume * localLevel(last.loaded.levels, LEVEL_STEP, lastPos - 0.06, 0.2);
+      const heard = ((last.gain * last.phraseEnd) / phraseStart) * where.volume * localLevel(last.loaded.levels, LEVEL_STEP, lastPos - 0.06, 0.2);
       from = Math.max(reached / 2, Math.min(reached * 2, heard / Math.max(0.3, localLevel(l.levels, LEVEL_STEP, pos + 0.06, 0.2))));
     }
-    env.gain.setValueCurveAtTime(scaled(shape.in, from), start, SLUR_TIME);
-    env.gain.linearRampToValueAtTime(reached, start + SLUR_TIME + Math.min(0.15, 0.4 * seconds));
+    env.gain.setValueCurveAtTime(scaled(shape.in, from * dip), start, SLUR_TIME);
+    const back = Math.min(DIP_TIME, 0.15 * seconds);
+    if (dip < 1) env.gain.linearRampToValueAtTime(from, start + SLUR_TIME + back);
+    env.gain.linearRampToValueAtTime(reached, start + SLUR_TIME + back + Math.min(0.15, 0.35 * seconds));
     return { pos, reached };
   }
 

@@ -86,7 +86,8 @@ describe("prises d'un morceau", () => {
 
 describe("noms Philharmonia", () => {
   it("lit hauteur, nuance et durée", () => {
-    expect(parsePhilharmoniaName("flute/flute_As4_05_mezzo-forte_normal.mp3")).toMatchObject({ midi: 70, dynamic: "mf", kind: "tenue", bank: "philharmonia" });
+    expect(parsePhilharmoniaName("flute/flute_As4_05_mezzo-forte_normal.mp3")).toMatchObject({ midi: 70, dynamic: "mf", kind: "vibrato", bank: "philharmonia" });
+    expect(parsePhilharmoniaName("flute_As4_1_piano_normal.mp3")).toMatchObject({ kind: "tenue" });
     expect(parsePhilharmoniaName("flute_C4_025_pianissimo_normal.mp3")).toMatchObject({ midi: 60, dynamic: "pp", kind: "detachee" });
   });
 

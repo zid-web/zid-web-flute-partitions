@@ -4,7 +4,7 @@
  */
 import { SampledFlute } from "../lib/sampler";
 import type { ScheduledNote } from "../lib/synth";
-import type { VscoRow } from "./fluteLibrary";
+import type { Bank, VscoRow } from "./fluteLibrary";
 import { MultisampledFlute } from "./MultisampledFlute";
 import { TakeStore, vscoDir, vscoRows } from "./takeStore";
 
@@ -45,13 +45,13 @@ const LEAD = 0.1;
 const TAIL = 0.9;
 
 /** Rend des notes avec un moteur, exactement comme « Écouter ». */
-export async function render(engine: "A" | "B", notes: ScheduledNote[]): Promise<AudioBuffer> {
+export async function render(engine: "A" | "B", notes: ScheduledNote[], bank: Bank = "vsco"): Promise<AudioBuffer> {
   const last = notes[notes.length - 1];
   const ctx = new OfflineAudioContext(2, Math.ceil((LEAD + last.start + last.duration + TAIL) * RATE), RATE);
   if (engine === "A") {
     (await SampledFlute.load(ctx)).schedule(notes, 0, LEAD);
   } else {
-    const flute = new MultisampledFlute(await TakeStore.open(ctx), ctx);
+    const flute = new MultisampledFlute(await TakeStore.open(ctx, bank), ctx);
     await flute.prepare(notes.map((n) => ({ midi: n.midi, seconds: n.duration, velocity: n.velocity, gate: n.gate, slurred: n.slurred, accent: n.accent })));
     flute.schedule(notes, 0, LEAD);
   }

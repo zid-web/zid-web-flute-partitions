@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryPoint, fades, heardEnd, heardStart, localLevel, loudest, phaseShift, type Spot } from "../splice";
+import { entryPoint, fades, heardEnd, heardStart, localLevel, loudest, phaseShift, slurDip, type Spot } from "../splice";
 
 const RATE = 44100;
 const sine = (hz: number, phase: number) => Float32Array.from({ length: RATE }, (_, i) => Math.sin(2 * Math.PI * hz * (i / RATE) + phase));
@@ -80,5 +80,14 @@ describe("départ et fin entendus d'une note tenue", () => {
     const levels = shape(0.1, 0.2, 1, 1.2);
     expect(loudest(levels, STEP, 0.1, 0.4)).toBeCloseTo(1);
     expect(loudest(levels, STEP, 0.1, 0.15)).toBeLessThan(0.55);
+  });
+});
+
+describe("creux d'une liaison", () => {
+  it("se marque avec l'intervalle, moins dans un trait rapide, sans jamais couper le son", () => {
+    expect(slurDip(2, 0.5)).toBeGreaterThan(slurDip(7, 0.5));
+    expect(slurDip(-7, 0.5)).toBe(slurDip(7, 0.5));
+    expect(slurDip(2, 0.1)).toBeGreaterThan(slurDip(2, 0.5));
+    expect(slurDip(12, 1)).toBeGreaterThan(0.35);
   });
 });

@@ -5,7 +5,7 @@
  */
 import { type Bank, type FluteTake, type VscoRow, vscoTakes } from "./fluteLibrary";
 import { philharmoniaTakes, readPhilharmoniaTake } from "./philharmonia";
-import { envelope, evenSpan, harmonicEnergies, measureTake, TARGET_RMS } from "./takeAnalysis";
+import { cleanEnd, envelope, evenSpan, fadeEnd, findVibrato, harmonicEnergies, measureTake, TARGET_RMS } from "./takeAnalysis";
 
 export interface LoadedTake {
   take: FluteTake;
@@ -147,8 +147,17 @@ export class TakeStore {
       tailEnd,
       cents: m.cents,
     };
+    const voices = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+    const last = Math.min(...voices.map((v) => cleanEnd(v, buffer.sampleRate, tailEnd)));
+    for (const v of voices) fadeEnd(v, buffer.sampleRate, last);
     const levels = levelsOf(buffer, TARGET_RMS / m.gain);
-    const exact = { ...take, ...measured, ...(take.kind === "detachee" && { even: evenSpan(levels, LEVEL_STEP, attack + 0.012, tailEnd - 0.03) }) };
+    // le nom du fichier ne dit pas si la note est vibrée : on l'écoute
+    const x = buffer.getChannelData(0);
+    const vibrato = take.kind === "detachee" ? undefined : findVibrato(x, buffer.sampleRate, 440 * Math.pow(2, (take.midi + m.cents / 100 - 69) / 12), measured.ready + 0.02, measured.end - 0.03);
+    const kind = take.kind === "detachee" ? take.kind : vibrato ? "vibrato" : "tenue";
+    const at = this.takes.findIndex((t) => t.id === take.id);
+    if (at >= 0 && this.takes[at].kind !== kind) this.takes[at] = { ...take, kind };
+    const exact: FluteTake = { ...take, ...measured, kind, ...(vibrato && { vib: vibrato.peaks }), ...(take.kind === "detachee" && { even: evenSpan(levels, LEVEL_STEP, attack + 0.012, tailEnd - 0.03) }) };
     return { take: exact, buffer, gain: m.gain, levels, harmonics: harmonicsOf(buffer, exact) };
   }
 }

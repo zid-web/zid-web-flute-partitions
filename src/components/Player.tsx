@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { Accompanist } from "../lib/accompanist";
-import { mergeMarks, readExpressiveMarks, timeWarp } from "../lib/expressive";
+import { type ExpressiveMarks, mergeMarks, readExpressiveMarks, timeWarp } from "../lib/expressive";
+import { loadPhrasing, type PhrasedNote, phraseMelody, savePhrasing, shapePart } from "../lib/phrasing";
 import { IntonationTracker, intonationSummary, type IntonationReport } from "../lib/intonation";
 import {
   countIn,
@@ -180,6 +181,10 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
    * `warp` donne l'instant joué d'un instant de la partition ; notes de l'accompagnement déjà placées.
    */
   const warpRef = useRef<(sec: number) => number>((s) => s);
+  const marksRef = useRef<ExpressiveMarks>({ fermatas: [], tempoChanges: [] });
+  /** Phrasé de la mélodie, une entrée par note (vide : lecture stricte). */
+  const phrasedRef = useRef<PhrasedNote[]>([]);
+  const [phrasing, setPhrasing] = useState(loadPhrasing);
   const warpedRef = useRef<{ piano: PianoNote[]; flute2: PianoNote[] }>({ piano: [], flute2: [] });
   const passRef = useRef({ n: 0, wrong: 0 });
 
@@ -260,6 +265,36 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
 
   const expectedMidi = scoreRef.current?.steps[step]?.midi ?? null;
 
+  /**
+   * Temps joué du mode Écouter : points d'orgue et ralentis écrits, plus le phrasé s'il est choisi
+   * (volume de la ligne, respirations, élargissement en fin de phrase). Le curseur, le piano et la
+   * 2ᵉ flûte passent par la même fonction : tout reste ensemble.
+   */
+  const applyPhrasing = useCallback((on: boolean) => {
+    const steps = scoreRef.current?.steps ?? [];
+    const written = melodyRef.current;
+    const usable = on && steps.length > 0 && written.length === steps.length && steps.every((s) => Number.isFinite(s.startSec) && Number.isFinite(s.seconds));
+    const phrased = usable
+      ? phraseMelody(
+          steps.map((s, i) => ({ ...s, velocity: written[i].velocity, slurred: written[i].slurred, accent: written[i].accent, gate: written[i].gate, breath: written[i].breath })),
+          marksRef.current,
+        )
+      : null;
+    phrasedRef.current = phrased?.notes ?? [];
+    const marks = marksRef.current;
+    const warp = timeWarp(phrased ? { ...marks, tempoChanges: [...marks.tempoChanges, ...phrased.tempoChanges].sort((a, b) => a.from - b.from) } : marks);
+    const place = (n: PianoNote): PianoNote => ({ ...n, startSec: warp(n.startSec), seconds: warp(n.startSec + n.seconds) - warp(n.startSec) });
+    warpRef.current = warp;
+    // triées par début : l'écoute les programme au fil de l'eau (NoteStream)
+    // (notes sans heure valable écartées : une seule bloquerait toute la suite)
+    const byStart = (a: PianoNote, b: PianoNote) => a.startSec - b.startSec;
+    const valid = (n: PianoNote) => Number.isFinite(n.startSec) && Number.isFinite(n.seconds) && n.seconds >= 0;
+    warpedRef.current = {
+      piano: pianoNotesRef.current.map(place).filter(valid).sort(byStart),
+      flute2: flute2NotesRef.current.map(place).filter(valid).sort(byStart),
+    };
+  }, []);
+
   // Chargement et rendu de la partition.
   useEffect(() => {
     const el = containerRef.current;
@@ -285,18 +320,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
           flute2NotesRef.current = parts.flute;
         }
         // Points d'orgue et rit./a tempo (mode Écouter) : votre partie et l'accompagnement.
-        const marks = mergeMarks(readExpressiveMarks(xml), ...(accompanimentXml ? [readExpressiveMarks(accompanimentXml)] : []));
-        const warp = timeWarp(marks);
-        const place = (n: PianoNote): PianoNote => ({ ...n, startSec: warp(n.startSec), seconds: warp(n.startSec + n.seconds) - warp(n.startSec) });
-        warpRef.current = warp;
-        // triées par début : l'écoute les programme au fil de l'eau (NoteStream)
-        // (notes sans heure valable écartées : une seule bloquerait toute la suite)
-        const byStart = (a: PianoNote, b: PianoNote) => a.startSec - b.startSec;
-        const valid = (n: PianoNote) => Number.isFinite(n.startSec) && Number.isFinite(n.seconds) && n.seconds >= 0;
-        warpedRef.current = {
-          piano: pianoNotesRef.current.map(place).filter(valid).sort(byStart),
-          flute2: flute2NotesRef.current.map(place).filter(valid).sort(byStart),
-        };
+        marksRef.current = mergeMarks(readExpressiveMarks(xml), ...(accompanimentXml ? [readExpressiveMarks(accompanimentXml)] : []));
         if (!cancelled) {
           setHasPiano(pianoNotesRef.current.length > 0);
           setHasFlute2(flute2NotesRef.current.length > 0);
@@ -313,6 +337,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
           controller.steps.map((s) => s.midi),
           DEFAULT_FOLLOWER_OPTIONS,
         );
+        applyPhrasing(loadPhrasing());
         setTotal(controller.steps.length);
         const written = Math.round(controller.tempo);
         setWrittenTempo(written);
@@ -480,7 +505,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
         midi: st.midi,
         seconds: st.seconds,
         velocity: written[i]?.velocity,
-        gate: written[i]?.gate,
+        gate: phrasedRef.current[i]?.gate ?? written[i]?.gate,
         slurred: written[i]?.slurred ?? (i + 1 < steps.length && Math.abs(steps[i + 1].startSec - ends(i)) < 0.01),
       }));
       const speeds = [1, 0.6, practiceRef.current.tempo / (scoreRef.current?.tempo || practiceRef.current.tempo)];
@@ -766,12 +791,13 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
       const written = melodyRef.current.length === score.steps.length ? melodyRef.current : [];
       const melody = steps.flatMap((s, k) => {
         const w = written[from + k];
+        const phrase = phrasedRef.current[from + k] as PhrasedNote | undefined;
         const note: PianoNote = {
           midi: s.midi,
           startSec: s.startSec,
           seconds: s.seconds,
           velocity: w?.velocity ?? 0.68,
-          ...(w ? { slurred: w.slurred, gate: w.gate, accent: w.accent } : {}),
+          ...(w ? { slurred: w.slurred, gate: phrase?.gate ?? w.gate, accent: w.accent } : {}),
         };
         return (w?.ornament ? expandOrnament(note, w.ornament) : [note]).map((n) => ({
           midi: n.midi,
@@ -781,6 +807,7 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
           gate: n.gate,
           slurred: n.slurred,
           accent: n.accent, // AMÉLIORATION #6
+          ...(phrase && { shape: shapePart(phrase.shape, (n.startSec - s.startSec) / s.seconds, (n.startSec + n.seconds - s.startSec) / s.seconds) }),
         }));
       });
       // Liaisons fixées sur toute la mélodie (programmée ensuite par morceaux) : écrites, sinon
@@ -1401,6 +1428,21 @@ export function Player({ entry, bestStars, onBack, onProgress, movements = [entr
             <option value="prises">vraies prises (nuances et articulations)</option>
             <option value="ancien">ancien moteur</option>
           </select>
+        </label>
+      )}
+      {!pianoOnly && (
+        <label className="toggle sound-engine">
+          <input
+            type="checkbox"
+            checked={phrasing}
+            disabled={mode !== "idle" || soundLoading !== null}
+            onChange={(e) => {
+              setPhrasing(e.target.checked);
+              savePhrasing(e.target.checked);
+              applyPhrasing(e.target.checked);
+            }}
+          />
+          Phrasé naturel (la ligne respire ; décochez pour une lecture stricte)
         </label>
       )}
       {/* AMÉLIORATION #8 — diagnostic du son */}

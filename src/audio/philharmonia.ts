@@ -41,7 +41,8 @@ export function parsePhilharmoniaName(path: string, bytes = 0): FluteTake | null
   return {
     id: path.slice(path.lastIndexOf("/") + 1),
     bank: "philharmonia",
-    kind: length === "025" ? "detachee" : "tenue",
+    // à vérifier au chargement (`TakeStore`) : du mp au ff, deux tenues sur trois sont vibrées ; p et pp jamais
+    kind: length === "025" ? "detachee" : strength[0] >= 67 ? "vibrato" : "tenue",
     midi,
     velocity: strength[0],
     dynamic: strength[1],

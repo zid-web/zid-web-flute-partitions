@@ -344,6 +344,8 @@ export interface PianoNote {
   chord?: boolean;
   /** AMÉLIORATION #6 — accent écrit (>, ^) : la flûte joue sa prise forte. */
   accent?: boolean;
+  /** Respiration écrite après la note. */
+  breath?: boolean;
 }
 
 /** Articulations écrites → durée jouée et accent. */
@@ -511,10 +513,12 @@ function readNotes(xml: string, partIds?: string[]): { notes: PianoNote[]; ornam
           }
           let gate: number | undefined;
           let accent = 1;
+          let breath = false;
           for (const art of Array.from(el.getElementsByTagName("articulations")[0]?.children ?? [])) {
             const a = ARTICULATIONS[art.localName];
             if (a?.gate !== undefined) gate = Math.min(gate ?? 1, a.gate);
             if (a?.accent) accent = Math.max(accent, a.accent);
+            if (art.localName === "breath-mark" || art.localName === "caesura") breath = true;
           }
           const note: PianoNote = {
             midi,
@@ -524,6 +528,7 @@ function readNotes(xml: string, partIds?: string[]): { notes: PianoNote[]; ornam
             slurred: openSlurs > 0,
             ...(gate !== undefined ? { gate } : {}),
             ...(isChord ? { chord: true } : {}),
+            ...(breath ? { breath: true } : {}),
             ...(accent >= ARTICULATIONS.accent.accent! ? { accent: true } : {}),
           };
           notes.push(note);
@@ -555,6 +560,8 @@ export interface MelodyNote {
   accent?: boolean;
   gate?: number;
   slurred: boolean;
+  /** Respiration écrite après la note. */
+  breath?: boolean;
   ornament: PendingOrnament | null;
 }
 
@@ -570,7 +577,7 @@ export function melodyNotes(xml: string): MelodyNote[] {
   return notes
     .filter((n) => !n.chord)
     .sort((a, b) => a.startSec - b.startSec)
-    .map((n) => ({ velocity: n.velocity, accent: n.accent, gate: n.gate, slurred: Boolean(n.slurred), ornament: ornaments.get(n) ?? null }));
+    .map((n) => ({ velocity: n.velocity, accent: n.accent, gate: n.gate, slurred: Boolean(n.slurred), breath: n.breath, ornament: ornaments.get(n) ?? null }));
 }
 
 /** Ornement écrit sur une note (`<notations><ornaments>`), avec l'altération éventuelle de la voisine. */
