@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { attackDip, pitchDip, volumeEnvelope } from "../audioTranscribe";
 import { describe, expect, it } from "vitest";
 import { cleanNotes, detectMeter, estimateKey, extractMelody, realignSections, tempoCurve, trackBeats, tempoOf, transcribe, type HeardNote } from "../transcription";
 import { prepareImport } from "../import";
@@ -160,6 +161,49 @@ describe("notes répétées rapides", () => {
     ];
     expect(cleanNotes(two(0.95), "flute")).toHaveLength(1); // pas de creux : note tenue coupée
     expect(cleanNotes(two(0.2), "flute")).toHaveLength(2); // creux : coup de langue
+  });
+
+  it("note tenue sous une batterie : le creux à la hauteur de la note décide, pas celui de tout l'enregistrement", () => {
+    const two = (ownDip: number): HeardNote[] => [
+      { start: 0, duration: 0.5, midi: 79, amplitude: 0.7, dip: 0.2, ownDip: 0.1 },
+      { start: 0.5, duration: 0.4, midi: 79, amplitude: 0.7, dip: 0.4, ownDip },
+    ];
+    // la batterie frappe (creux général), mais la note continue de sonner : une seule note
+    const held = cleanNotes(two(0.8), "flute");
+    expect(held).toHaveLength(1);
+    expect(held[0].duration).toBeCloseTo(0.9, 5);
+    // la note s'interrompt vraiment : elle est rejouée
+    expect(cleanNotes(two(0.2), "flute")).toHaveLength(2);
+  });
+
+  it("la suite d'une note tenue ne passe pas dans la partie de piano", () => {
+    const heard: HeardNote[] = play(scaleC, 100).map((n) => ({ ...n, dip: 0.2, ownDip: 0.1 }));
+    const long = heard[heard.length - 1];
+    long.duration = 1;
+    heard.push({ ...long, start: long.start + 1, dip: 0.4, ownDip: 0.9 });
+    const t = transcribe(heard, { instrument: "flute", title: "x", beats: 4, beatType: 4, grid: 1, accompaniment: true });
+    expect(t.notes).toBe(scaleC.length);
+    expect(t.accompanimentNotes).toBe(0);
+  });
+
+  it("creux à la hauteur de la note : mesuré malgré les coups de batterie", () => {
+    const rate = 22050;
+    const render = (tongued: boolean) => {
+      const x = new Float32Array(rate * 2);
+      for (let i = 0; i < x.length; i++) {
+        const t = i / rate;
+        const gap = tongued && t > 0.95 && t < 1 ? 0.03 : 1;
+        const hit = t >= 1 && t < 1.15 ? Math.exp(-(t - 1) / 0.04) * 0.8 * Math.sin(2 * Math.PI * 70 * t) : 0;
+        x[i] = gap * 0.2 * Math.sin(2 * Math.PI * 784 * t) + hit;
+      }
+      return x;
+    };
+    expect(attackDip(volumeEnvelope(render(false)), 1)).toBeLessThan(0.6);
+    expect(pitchDip(render(false), 79, 1)).toBeGreaterThan(0.8);
+    expect(pitchDip(render(true), 79, 1)).toBeLessThan(0.4);
+    // tout au début ou à la fin de l'enregistrement : pas de plantage
+    expect(pitchDip(render(false), 79, 0)).toBeGreaterThanOrEqual(0);
+    expect(pitchDip(render(false), 79, 2)).toBeLessThanOrEqual(1);
   });
 
   it("pointée-double sur la même note : deux notes, pas une", () => {

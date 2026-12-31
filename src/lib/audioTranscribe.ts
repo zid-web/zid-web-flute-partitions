@@ -73,6 +73,7 @@ export async function listenForNotes(
     midi: n.pitchMidi,
     amplitude: n.amplitude,
     dip: attackDip(env, n.startTimeSeconds),
+    ownDip: pitchDip(samples, n.pitchMidi, n.startTimeSeconds),
   }));
 }
 
@@ -100,4 +101,40 @@ export function attackDip(env: Float32Array, start: number): number {
   for (let k = at; k < Math.min(env.length, at + 6); k++) after = Math.max(after, env[k]);
   if (!Number.isFinite(before) || after <= 0) return 0;
   return Math.min(1, before / after);
+}
+
+const PITCH_WINDOW = 1024; // échantillons (46 ms à 22 050 Hz)
+
+/**
+ * Creux de volume à la hauteur de la note (fondamentale et deux premières harmoniques) autour de
+ * son attaque : volume minimal juste avant / volume maximal juste après. Contrairement à
+ * `attackDip`, un coup de batterie ou une basse au même instant ne compte presque pas.
+ */
+export function pitchDip(samples: Float32Array, midi: number, start: number, rate = MODEL_RATE): number {
+  const f0 = 440 * 2 ** ((midi - 69) / 12);
+  const level = (at: number) => {
+    const from = Math.round(at * rate) - PITCH_WINDOW / 2;
+    let power = 0;
+    for (let h = 1; h <= 3 && f0 * h < rate * 0.45; h++) {
+      const w = (2 * Math.PI * f0 * h) / rate;
+      let re = 0;
+      let im = 0;
+      for (let i = 0; i < PITCH_WINDOW; i++) {
+        const x = samples[from + i] ?? 0;
+        const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (PITCH_WINDOW - 1));
+        re += x * hann * Math.cos(w * i);
+        im += x * hann * Math.sin(w * i);
+      }
+      power += re * re + im * im;
+    }
+    return Math.sqrt(power);
+  };
+  let before = Infinity;
+  let after = 0;
+  for (let k = -10; k < 10; k++) {
+    const v = level(start + k * ENV_HOP);
+    if (k <= 0) before = Math.min(before, v);
+    if (k >= -1) after = Math.max(after, v);
+  }
+  return after > 0 ? Math.min(1, before / after) : 0;
 }
